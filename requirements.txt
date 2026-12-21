@@ -3,3 +3,4 @@ Authlib>=1.3.2
 gspread>=6.0
 pandas>=2.2
 plotly>=5.20
+httpx>=0.27  # lo necesita Authlib para el login de Google (st.login) en Streamlit 1.68+
