@@ -553,6 +553,19 @@ div[class*="st-key-card_mov_"] {{ margin-bottom: 8px; padding: 4px 10px !importa
 [data-testid="stLayoutWrapper"]:has(> div[class*="st-key-danger_del_"]),
 div[class*="st-key-danger_del_"] {{ width: auto !important; flex: 0 0 auto !important; }}
 
+/* ── Resumen: tarjeta por persona (pagó vs le correspondía) ─────────── */
+.dg-pers {{ padding: 6px 8px 10px 8px; display:flex; flex-direction:column; gap: 8px; }}
+.dg-pers-grid {{ display:grid; grid-template-columns: 1fr 1fr; gap: 10px; }}
+.dg-pers-grid > div {{ display:flex; flex-direction:column; }}
+.dg-pers-grid span {{ font-size: 12.5px; color: var(--dg-texto-sec); }}
+.dg-pers-grid b {{ font-size: 1.35rem; font-weight: 800; color: var(--dg-texto); letter-spacing: -0.02em; }}
+.dg-pers-grid small {{ font-size: 12px; color: var(--dg-texto-sec); font-weight: 600; }}
+.dg-pers-barra {{ height: 8px; border-radius: 999px; background: var(--dg-azul-claro); overflow: hidden; }}
+.dg-pers-barra > div {{ height: 100%; border-radius: 999px; }}
+.dg-pers-barra-toca > div {{ background: var(--dg-gris); }}
+.dg-pers-nota {{ font-size: 11.5px; color: var(--dg-texto-sec); }}
+.dg-pers-saldo {{ font-size: 13px; color: var(--dg-texto-sec); font-weight: 600; }}
+
 /* ── Login: tarjeta centrada con acento de marca ──────────────────────── */
 .dg-login-acento {{
     height: 6px;
@@ -614,6 +627,12 @@ div[class*="st-key-card_login"] {{
     div[class*="st-key-kpis_"] [data-testid="stMetric"] {{ padding: 10px 12px; }}
     div[class*="st-key-kpis_"] [data-testid="stMetricLabel"] p {{ font-size: 12px !important; }}
     div[class*="st-key-kpis_"] [data-testid="stMetricValue"] > div {{ font-size: 1.15rem !important; }}
+    /* Tarjetas por persona del Resumen: una por fila en celular (tienen mucho contenido) */
+    div[class*="st-key-kpis_personas"] [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {{
+        flex: 1 1 100% !important;
+        min-width: 100% !important;
+        width: 100% !important;
+    }}
     .dg-titulo {{ font-size: 24px !important; }}
     .dg-subtitulo {{ font-size: 13.5px !important; margin-bottom: 10px !important; }}
     [data-testid="stMetric"] {{ padding: 12px 16px; }}
