@@ -91,7 +91,7 @@ def test_movimientos_y_hallazgos():
                     lambda v: f"${v:,.0f}", lambda mm: mm)
     textos = " ".join(t for _, t in h)
     assert "Arriendo es el 67%" in textos and "Mercado se pasó del presupuesto en 2 de 3" in textos
-    assert "Laura pagó el 56% de los gastos y le correspondía el 43%" in textos
+    assert "Laura pagó $2,500,000 y le correspondían $1,950,000: puso de más $550,000" in textos
     assert "sube en promedio" in textos and "Cumplieron el presupuesto en 1 de 3" in textos
 
 
@@ -102,3 +102,36 @@ def test_todo_vacio_no_falla():
     assert a.estadisticas_mensuales(pd.DataFrame(columns=["mes", "presupuesto", "gastado"]))["n"] == 0
     assert a.estadisticas_movimientos(vacio)["n"] == 0
     assert a.estadisticas_categorias(pd.DataFrame(), cats()).empty
+
+
+def test_detalle_gasto_por_gasto_cuadra_con_el_cuadre():
+    """La misión de la app: lo que le toca a cada uno. El detalle debe sumar EXACTO el valor de cada gasto y
+    coincidir con el cuadre; el % del mes se aplica a las categorías por %, y 50/50 a las de partes iguales."""
+    p = pd.DataFrame([{"id": "1", "id_hogar": "h", "mes": "2027-01", "correo": C, "porcentaje": 66},
+                      {"id": "2", "id_hogar": "h", "mes": "2027-01", "correo": L, "porcentaje": 34}])
+    g = gastos()
+    det = a.detalle_gastos(g, cats(), p, [C, L]).set_index("id")
+    assert det.loc["g1", f"pct_{C}"] == pytest.approx(0.66) and det.loc["g1", "regla"] == "% del mes"
+    assert det.loc["g3", "regla"] == "% del mes (heredado)" and det.loc["g3", f"pct_{C}"] == pytest.approx(0.66)
+    assert det.loc["g2", f"pct_{C}"] == pytest.approx(0.5) and det.loc["g2", "regla"] == "Partes iguales"
+    assert (det[f"valor_{C}"] + det[f"valor_{L}"] - det["valor"]).abs().max() < 1e-6
+    cu = r.cuadre(g, cats(), p, SIN_PAGOS, [C, L]).set_index("correo")
+    assert cu.loc[C, "le_toca"] == r.redondear(det[f"valor_{C}"].sum())   # 0,66 × 3 M + 0,5 × 1,5 M = 2,73 M
+    assert cu.loc[C, "le_toca"] == 2_730_000
+    mezcla = a.participacion_por_regla(g, cats(), p, [C, L])[C]
+    assert mezcla == pytest.approx({"Según % del mes": 0.66, "Partes iguales": 0.5})
+    # el % de TODO lo gastado es una mezcla (≈ 60,7 %), no el 66 % del mes: por eso confundía
+    assert cu.loc[C, "le_toca"] / g["valor"].sum() == pytest.approx(2.73 / 4.5)
+
+
+def test_sin_porcentaje_guardado_es_partes_iguales_y_lo_dice():
+    g = gastos()
+    det = a.detalle_gastos(g, cats(), pd.DataFrame(columns=["mes", "correo", "porcentaje"]), [C, L])
+    assert set(det["regla"]) == {"% del mes (sin % guardado: iguales)", "Partes iguales"}
+    assert (det[f"pct_{C}"] == 0.5).all()
+
+
+def test_texto_de_la_mezcla():
+    assert a.texto_mezcla({"Partes iguales": 0.5, "Según % del mes": 0.66}) == \
+        "66 % en categorías por % del mes · 50 % en categorías de partes iguales"
+    assert a.texto_mezcla({}) == "sin gastos"

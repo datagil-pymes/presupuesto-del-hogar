@@ -3,7 +3,9 @@ from datetime import date
 
 import streamlit as st
 
-from core import datos, reparto, sesion, ui
+import pandas as pd
+
+from core import analisis, datos, reparto, sesion, ui
 from core.vistas import nombre_mes
 
 c = sesion.ctx()
@@ -63,6 +65,35 @@ with der:
                 st.rerun()
             except (ValueError, datos.SinPermiso) as e:
                 st.error(str(e))
+
+# ---------------------------------------------------------------- auditoría del cálculo
+with st.expander("Cómo se calculó: gasto por gasto", icon=":material/calculate:", expanded=False):
+    det = analisis.detalle_gastos(g, cats, pcts, c["correos"])
+    if det.empty:
+        st.caption("No hay gastos en este periodo.")
+    else:
+        mezcla = analisis.participacion_por_regla(g, cats, pcts, c["correos"])
+        st.caption("Cada gasto se reparte según la regla de su categoría: **% del mes** (el % de cada uno guardado "
+                   "para el mes al que corresponde el gasto), **partes iguales** o **% fijo**. Las partes suman "
+                   "exactamente el valor del gasto; el total de cada uno se redondea a $50 al final.")
+        for k in c["correos"]:
+            st.markdown(f"- **{nom.get(k, k)}**: {analisis.texto_mezcla(mezcla.get(k, {}))}")
+        tabla = pd.DataFrame({"Fecha": det["fecha"].dt.strftime("%d/%m/%Y"), "Mes": det["mes"].map(nombre_mes),
+                              "Concepto": det["concepto"], "Categoría": det["categoria"],
+                              "Valor": det["valor"].map(ui.pesos), "Regla": det["regla"]})
+        for k in c["correos"]:
+            tabla[nom.get(k, k)] = [f"{p * 100:g} % · {ui.pesos(v)}" for p, v in zip(det[f"pct_{k}"], det[f"valor_{k}"])]
+        total = {"Fecha": "TOTAL", "Mes": "", "Concepto": "", "Categoría": "", "Valor": ui.pesos(det["valor"].sum()),
+                 "Regla": ""}
+        total.update({nom.get(k, k): f"{ui.pesos(reparto.redondear(det[f'valor_{k}'].sum()))} "
+                                      f"({det[f'valor_{k}'].sum() / det['valor'].sum():.1%} de todo)"
+                      for k in c["correos"]})
+        tabla = pd.concat([tabla, pd.DataFrame([total])], ignore_index=True)
+        st.dataframe(tabla.style.apply(lambda f: ["font-weight: 800; background-color: rgba(14,42,110,.06)"
+                                                  if f["Fecha"] == "TOTAL" else "" for _ in f], axis=1),
+                     hide_index=True, width="stretch", height=min(36 * (len(tabla) + 1) + 4, 520))
+        st.caption("El total de cada persona es el mismo 'le tocaba' de arriba. El % 'de todo' mezcla las "
+                   "categorías por % del mes con las de partes iguales; por eso no es igual al % del mes.")
 
 if not pagos.empty:
     with st.expander(f"Pagos registrados ({len(pagos)})", icon=":material/history:"):

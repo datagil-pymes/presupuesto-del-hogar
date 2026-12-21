@@ -1,7 +1,7 @@
 """Inicio: cómo va el mes, quién le debe a quién y los últimos gastos."""
 import streamlit as st
 
-from core import datos, reparto, sesion, ui
+from core import analisis, datos, reparto, sesion, ui
 from core.vistas import nombre_mes, selector_mes
 
 c = sesion.ctx()
@@ -25,7 +25,14 @@ total_p, total_r = pv["presupuesto"].sum(), pv["real"].sum()
 k1.metric(f"Gastado en {nombre_mes(mes).split()[0].lower()}", ui.pesos(total_r),
           help=f"De un presupuesto de {ui.pesos(total_p)}.")
 k2.metric("Disponible del presupuesto", ui.pesos(total_p - total_r))
-k3.metric("Tu parte del mes", ui.pesos(mi_parte), help="Lo que te toca de los gastos del mes según el reparto.")
+mezcla = analisis.participacion_por_regla(del_mes, cats, pcts, c["correos"]).get(c["correo"], {})
+vig, origen = reparto.porcentajes_detalle(pcts, c["correos"], mes)
+k3.metric("Tu parte del mes", ui.pesos(mi_parte),
+          help=f"Tu % de {nombre_mes(mes)}: {vig.get(c['correo'], 0) * 100:g} %"
+               + (f" (guardado en {nombre_mes(origen)})" if origen and origen != mes else
+                  "" if origen else " (no hay % guardado: partes iguales)")
+               + ". Lo que te toca: " + analisis.texto_mezcla(mezcla) + ". El detalle gasto por gasto está en "
+                 "Cuentas entre nosotros.")
 mio = saldos.get(c["correo"], 0)
 k4.metric("Te deben" if mio > reparto.TOLERANCIA else ("Debes" if mio < -reparto.TOLERANCIA else "Tus cuentas"),
           ui.pesos(abs(mio)) if abs(mio) > reparto.TOLERANCIA else "A paz y salvo",

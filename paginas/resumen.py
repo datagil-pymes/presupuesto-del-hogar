@@ -73,6 +73,7 @@ por_mes = pd.concat([reparto.presupuesto_vs_real(cats, pres, gastos, m).assign(m
 personas = analisis.aportes_por_persona(g_rango, cats, pcts, p_rango, c["correos"])
 per_cat = analisis.persona_categoria(g_rango, cats, pcts, c["correos"])
 per_mes = analisis.persona_mes(g_rango, cats, pcts, c["correos"], meses)
+mezcla = analisis.participacion_por_regla(g_rango, cats, pcts, c["correos"])
 cat_st = analisis.estadisticas_categorias(por_mes, cats)
 mensual = analisis.estadisticas_mensuales(t)
 movs = analisis.estadisticas_movimientos(g_rango)
@@ -142,7 +143,8 @@ with t_mes:
 with t_per:
     st.caption("**Pagó**: lo que salió de su bolsillo en gastos de la casa. **Le correspondía**: su parte según el "
                "reparto de cada categoría (% del mes, iguales o fijo), redondeada a $50. La **diferencia** es lo "
-               "que puso de más (+) o de menos (−) antes de contar los pagos entre ustedes.")
+               "que puso de más (+) o de menos (−) antes de contar los pagos entre ustedes. El cálculo gasto por "
+               "gasto está en Cuentas entre nosotros → 'Cómo se calculó'.")
     cols = ui.kpis("personas", max(len(personas), 1))
     for col, (i, r) in zip(cols, personas.iterrows()):
         nombre = nom.get(r["correo"], r["correo"])
@@ -161,9 +163,12 @@ with t_per:
                 f"<div class='dg-fila-persona' style='padding:2px 0'>{ui.avatar(nombre, i)}"
                 f"<span class='dg-fila-nombre'>{escape(nombre)}</span>{chip_dif}</div>"
                 f"<div class='dg-pers-grid'>"
-                f"<div><span>Pagó</span><b>{ui.pesos(r['pago'])}</b><small>{_pct(r['pct_pago'])} del total</small></div>"
+                f"<div><span>Pagó</span><b>{ui.pesos(r['pago'])}</b><small>{_pct(r['pct_pago'])} de todo lo gastado</small></div>"
                 f"<div><span>Le correspondía</span><b>{ui.pesos(r['le_toca'])}</b>"
-                f"<small>{_pct(r['pct_toca'])} del total</small></div></div>"
+                f"<small>{_pct(r['pct_toca'])} de todo lo gastado</small></div></div>"
+                f"<small class='dg-pers-nota'><b>Su parte por regla:</b> "
+                + escape(analisis.texto_mezcla(mezcla.get(r["correo"], {})))
+                + "</small>"
                 f"<div class='dg-pers-barra'><div style='width:{min(r['pct_pago'], 1) * 100:.1f}%;"
                 f"background:{color_persona[r['correo']]}'></div></div>"
                 f"<div class='dg-pers-barra dg-pers-barra-toca'><div style='width:{min(r['pct_toca'], 1) * 100:.1f}%'>"
@@ -176,6 +181,8 @@ with t_per:
     izq, der = ui.lados("res_per", (1, 1))
     with izq:
         st.markdown("##### ¿Quién puso la plata y a quién le tocaba?")
+        st.caption("% de todo lo gastado en el periodo. Mezcla las categorías por % del mes con las de partes "
+                   "iguales, por eso no coincide con el % del mes.")
         filas = []
         for _, r in personas.iterrows():
             n = nom.get(r["correo"], r["correo"])

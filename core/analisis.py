@@ -73,6 +73,63 @@ def persona_mes(gastos: pd.DataFrame, categorias: pd.DataFrame, porcentajes: pd.
     return t
 
 
+def detalle_gastos(gastos: pd.DataFrame, categorias: pd.DataFrame, porcentajes: pd.DataFrame,
+                   correos: list[str]) -> pd.DataFrame:
+    """Auditoría: una fila por gasto con la regla aplicada y, por miembro, su % (pct_<correo>) y su valor
+    (valor_<correo>, sin redondear: la suma de las partes es exactamente el valor del gasto)."""
+    base = ["id", "fecha", "mes", "concepto", "categoria", "valor", "pago", "regla"]
+    if gastos.empty or not correos:
+        return pd.DataFrame(columns=base + [f"pct_{k}" for k in correos] + [f"valor_{k}" for k in correos])
+    cats = categorias.set_index("id")
+    filas = []
+    for _, g in gastos.sort_values(["mes", "fecha"]).iterrows():
+        mes = reparto.mes_gasto(g)
+        if g["id_categoria"] in cats.index:
+            cat = cats.loc[g["id_categoria"]]
+            tipo, nombre = cat["reparto"], cat["nombre"]
+        else:
+            cat, tipo, nombre = {"reparto": "porcentaje"}, "porcentaje", "Sin categoría"
+        fr = reparto.fracciones(cat, correos, porcentajes, mes)
+        if tipo == "porcentaje":
+            _, origen = reparto.porcentajes_detalle(porcentajes, correos, mes)
+            regla = "% del mes" + ("" if origen == mes else (" (heredado)" if origen else " (sin % guardado: iguales)"))
+        else:
+            regla = reparto.REPARTOS.get(tipo, tipo)
+        fila = {"id": g["id"], "fecha": g["fecha"], "mes": mes, "concepto": g.get("concepto", ""), "categoria": nombre,
+                "valor": float(g["valor"]), "pago": g["pago"], "regla": regla}
+        for k in correos:
+            fila[f"pct_{k}"] = fr.get(k, 0.0)
+            fila[f"valor_{k}"] = float(g["valor"]) * fr.get(k, 0.0)
+        filas.append(fila)
+    return pd.DataFrame(filas)
+
+
+def participacion_por_regla(gastos: pd.DataFrame, categorias: pd.DataFrame, porcentajes: pd.DataFrame,
+                            correos: list[str]) -> dict[str, dict[str, float]]:
+    """Por miembro y tipo de reparto, qué % le correspondió: {correo: {'Según % del mes': 0.66, 'Partes iguales': 0.5}}.
+    Explica por qué el % de TODO lo gastado es una mezcla y no coincide con el % del mes."""
+    det = detalle_gastos(gastos, categorias, porcentajes, correos)
+    if det.empty:
+        return {k: {} for k in correos}
+    tipos = categorias.set_index("nombre")["reparto"].map(lambda t: reparto.REPARTOS.get(t, t))
+    det = det.assign(tipo=det["categoria"].map(tipos).fillna(reparto.REPARTOS["porcentaje"]))
+    out = {}
+    for k in correos:
+        por_tipo = det.groupby("tipo")[[f"valor_{k}", "valor"]].sum()
+        out[k] = {t: float(r[f"valor_{k}"] / r["valor"]) for t, r in por_tipo.iterrows() if r["valor"]}
+    return out
+
+
+_TEXTO_REGLA = {"Según % del mes": "categorías por % del mes", "Partes iguales": "categorías de partes iguales",
+                "Porcentaje fijo": "categorías de % fijo"}
+
+
+def texto_mezcla(mezcla: dict[str, float]) -> str:
+    """{'Según % del mes': 0.66, 'Partes iguales': 0.5} → '66 % en categorías por % del mes · 50 % en ...'"""
+    orden = sorted(mezcla.items(), key=lambda kv: list(_TEXTO_REGLA).index(kv[0]) if kv[0] in _TEXTO_REGLA else 9)
+    return " · ".join(f"{v * 100:.4g} % en {_TEXTO_REGLA.get(t, t.lower())}" for t, v in orden) or "sin gastos"
+
+
 # ---------------------------------------------------------------- categorías
 def _pendiente(y: pd.Series) -> float:
     """Cambio promedio por mes (regresión lineal). 0 con menos de 2 meses."""
@@ -192,8 +249,8 @@ def hallazgos(personas: pd.DataFrame, cats_stats: pd.DataFrame, mensual: dict, n
             brecha = r["pct_pago"] - r["pct_toca"]
             if abs(brecha) >= 0.05:
                 quien = nombres.get(r["correo"], r["correo"])
-                out.append(("marca", f"{quien} pagó el {r['pct_pago']:.0%} de los gastos y le correspondía el "
-                                     f"{r['pct_toca']:.0%}: {'puso de más' if brecha > 0 else 'puso de menos'} "
+                out.append(("marca", f"{quien} pagó {pesos(r['pago'])} y le correspondían {pesos(r['le_toca'])}: "
+                                     f"{'puso de más' if brecha > 0 else 'puso de menos'} "
                                      f"{pesos(abs(r['diferencia']))}."))
     if mensual.get("n", 0) >= 3:
         t = mensual["tendencia"]
