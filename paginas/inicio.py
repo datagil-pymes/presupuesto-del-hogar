@@ -17,7 +17,7 @@ mes = selector_mes(gastos, "mes_inicio", sel)
 pv = reparto.presupuesto_vs_real(cats, pres_mes, gastos, mes)
 del_mes = gastos[gastos["mes"] == mes]
 mi_parte = reparto.repartir(del_mes, cats, pcts, c["correos"])
-mi_parte = mi_parte.loc[mi_parte["correo"] == c["correo"], "le_toca"].sum() if not mi_parte.empty else 0
+mi_parte = reparto.redondear(mi_parte.loc[mi_parte["correo"] == c["correo"], "le_toca"].sum()) if not mi_parte.empty else 0
 saldos = reparto.cuadre(gastos, cats, pcts, pagos, c["correos"]).set_index("correo")["saldo"]
 
 k1, k2, k3, k4 = ui.kpis("inicio", 4)
@@ -27,8 +27,9 @@ k1.metric(f"Gastado en {nombre_mes(mes).split()[0].lower()}", ui.pesos(total_r),
 k2.metric("Disponible del presupuesto", ui.pesos(total_p - total_r))
 k3.metric("Tu parte del mes", ui.pesos(mi_parte), help="Lo que te toca de los gastos del mes según el reparto.")
 mio = saldos.get(c["correo"], 0)
-k4.metric("Te deben" if mio > 1 else ("Debes" if mio < -1 else "Tus cuentas"),
-          ui.pesos(abs(mio)) if abs(mio) > 1 else "A paz y salvo", help="Acumulado de todos los meses.")
+k4.metric("Te deben" if mio > reparto.TOLERANCIA else ("Debes" if mio < -reparto.TOLERANCIA else "Tus cuentas"),
+          ui.pesos(abs(mio)) if abs(mio) > reparto.TOLERANCIA else "A paz y salvo",
+          help="Acumulado de todos los meses, redondeado a $50.")
 
 izq, der = ui.lados("inicio", (1.25, 1))
 with izq:

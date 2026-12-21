@@ -8,8 +8,11 @@ from core import sheets
 
 
 class HojaFalsa:
-    def __init__(self, titulo):
-        self.title, self.g = titulo, []
+    def __init__(self, titulo, cols=26):
+        self.title, self.g, self.col_count = titulo, [], cols
+
+    def add_cols(self, n):
+        self.col_count += n
 
     def get_all_values(self):
         return [list(f) for f in self.g]
@@ -21,6 +24,8 @@ class HojaFalsa:
         return [f[n - 1] if len(f) >= n else "" for f in self.g]
 
     def update(self, range_name, values, value_input_option=None):
+        if len(values[0]) > self.col_count:                     # como Google: fuera de la cuadrícula falla
+            raise ValueError("exceeds grid limits")
         fila = int(range_name[1:]) - 1
         while len(self.g) <= fila:
             self.g.append([])
@@ -41,7 +46,7 @@ class LibroFalso:
         return list(self.h.values())
 
     def add_worksheet(self, titulo, rows, cols):
-        self.h[titulo] = HojaFalsa(titulo)
+        self.h[titulo] = HojaFalsa(titulo, cols)
         return self.h[titulo]
 
 
@@ -77,3 +82,18 @@ def test_agrega_columnas_nuevas_sin_tocar_las_viejas(libro):
     cab = libro.h["Pagos"].g[0]
     assert cab[:6] == ["id", "id_hogar", "fecha", "de", "para", "valor"] and "nota" in cab
     assert s.leer("Pagos").iloc[0]["valor"] == 5
+
+
+def test_hoja_con_columnas_viejas_se_completa_al_escribir(libro):
+    """Caso real del despliegue: la conexión en caché es de antes de agregar la columna 'mes'."""
+    viejas = [c for c in sheets.TABLAS["Gastos"] if c != "mes"]
+    gastos = HojaFalsa("Gastos", cols=len(viejas))
+    gastos.g = [viejas, ["g1", "h", "2026-12-01", "c1", "Mercado", "1000", "a@x.com", "a@x.com", "2026-12-01 10:00:00"]]
+    libro.h["Gastos"] = gastos
+    s = sheets.Sheet("id", {})
+    gastos.g[0] = viejas                                         # simula la caché: encabezado viejo otra vez
+    s.agregar("Gastos", [{"id": "g2", "id_hogar": "h", "fecha": "2026-11-30", "valor": 2000, "mes": "2026-12"}])
+    assert gastos.g[0][-1] == "mes" and gastos.col_count >= len(sheets.TABLAS["Gastos"])
+    df = s.leer("Gastos").set_index("id")
+    assert df.loc["g2", "mes"] == "2026-12" and df.loc["g1", "mes"] == ""
+    assert "desde" in sheets._tipar("Categorias", sheets.pd.DataFrame(columns=["id", "nombre"])).columns

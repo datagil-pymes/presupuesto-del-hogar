@@ -77,14 +77,25 @@ class Sheet:
         self.hojas = {}
         for tabla, cols in TABLAS.items():
             h = existentes.get(tabla) or self.libro.add_worksheet(tabla, rows=200, cols=len(cols))
-            if h.row_values(1) != cols:
-                if not h.row_values(1):
-                    h.update(range_name="A1", values=[cols])
-                else:   # columnas nuevas al final, sin tocar las existentes
-                    faltan = [c for c in cols if c not in h.row_values(1)]
-                    if faltan:
-                        h.update(range_name="A1", values=[h.row_values(1) + faltan])
             self.hojas[tabla] = h
+            self._asegurar_columnas(tabla)
+
+    def _asegurar_columnas(self, tabla: str) -> list[str]:
+        """Deja en la fila 1 todas las columnas de TABLAS: las nuevas van al final, sin tocar las existentes.
+
+        Se llama al conectar y antes de cada escritura: la conexión vive en caché (st.cache_resource) y
+        puede venir de una versión anterior del código, cuando esas columnas no existían.
+        """
+        h, cols = self.hojas[tabla], TABLAS[tabla]
+        cab = h.row_values(1)
+        faltan = [c for c in cols if c not in cab]
+        if faltan:
+            nueva = cab + faltan
+            if h.col_count < len(nueva):            # la cuadrícula de la hoja también debe crecer
+                h.add_cols(len(nueva) - h.col_count)
+            h.update(range_name="A1", values=[nueva])
+            cab = nueva
+        return cab
 
     def leer(self, tabla: str) -> pd.DataFrame:
         valores = self.hojas[tabla].get_all_values()
@@ -95,7 +106,7 @@ class Sheet:
         return _tipar(tabla, pd.DataFrame(filas, columns=cab))
 
     def _columnas(self, tabla):
-        return self.hojas[tabla].row_values(1)
+        return self._asegurar_columnas(tabla)
 
     def agregar(self, tabla: str, filas: list[dict]) -> None:
         cols = self._columnas(tabla)
@@ -163,13 +174,19 @@ def modo_demo() -> bool:
 
 
 # Lecturas con caché corta: Streamlit reejecuta todo en cada clic y la API de Sheets tiene cuota por minuto.
+# El esquema va en la llave de la caché: si una versión nueva del código agrega columnas, no se reutilizan
+# lecturas guardadas por la versión anterior.
+ESQUEMA = "|".join(f"{t}:{','.join(c)}" for t, c in TABLAS.items())
+
+
 @st.cache_data(ttl=60, show_spinner=False)
-def _leer_cache(tabla: str, version: int) -> pd.DataFrame:
+def _leer_cache(tabla: str, version: int, esquema: str) -> pd.DataFrame:
     return base().leer(tabla)
 
 
 def leer(tabla: str) -> pd.DataFrame:
-    return _leer_cache(tabla, st.session_state.get("_version_datos", 0)).copy()
+    # _tipar otra vez: garantiza todas las columnas aunque la lectura venga de una caché anterior.
+    return _tipar(tabla, _leer_cache(tabla, st.session_state.get("_version_datos", 0), ESQUEMA).copy())
 
 
 def tocar() -> None:

@@ -76,3 +76,25 @@ def test_fijos_ida_y_vuelta():
     texto = r.escribir_fijos({C: 0.7, L: 0.3})
     assert r.leer_fijos(texto, [C, L]) == pytest.approx({C: 0.7, L: 0.3})
     assert r.leer_fijos("", [C, L]) == pytest.approx({C: 0.5, L: 0.5})
+
+
+def test_redondeo_a_pesos_colombianos():
+    assert r.redondear(142_444) == 142_450 and r.redondear(142_424) == 142_400
+    assert r.redondear(142_425) == 142_450 and r.redondear(-142_444) == -142_450 and r.redondear(0) == 0
+    # saldos que suman cero siguen sumando cero después de redondear (tres personas)
+    s = r.redondear_saldos(pd.Series({C: 100_010.0, L: -33_336.67, A: -66_673.33}))
+    assert s.sum() == 0 and all(v % 50 == 0 for v in s)
+
+
+def test_cuadre_con_porcentajes_raros_queda_en_multiplos_de_50_y_se_salda():
+    p = pd.DataFrame([{"id": "1", "id_hogar": "h", "mes": "2027-01", "correo": C, "porcentaje": 57.3},
+                      {"id": "2", "id_hogar": "h", "mes": "2027-01", "correo": L, "porcentaje": 42.7}])
+    g = pd.DataFrame([gasto("g1", "2027-01-02", "arr", 333_333, C)])
+    sin = pd.DataFrame(columns=["de", "para", "valor"])
+    t = r.cuadre(g, cats(), p, sin, [C, L]).set_index("correo")
+    assert t.loc[L, "saldo"] == -142_350 and t.loc[C, "saldo"] == 142_350      # 333.333 × 42,7 % = 142.333,2
+    assert t.loc[L, "le_toca"] % 50 == 0
+    (de, para, v), = r.simplificar(t["saldo"].to_dict())
+    assert (de, para, v) == (L, C, 142_350)
+    pagado = r.cuadre(g, cats(), p, pd.DataFrame([{"de": L, "para": C, "valor": v}]), [C, L])
+    assert (pagado["saldo"] == 0).all() and r.simplificar(pagado.set_index("correo")["saldo"].to_dict()) == []

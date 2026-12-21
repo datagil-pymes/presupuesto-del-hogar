@@ -10,7 +10,29 @@ from __future__ import annotations
 import pandas as pd
 
 REPARTOS = {"porcentaje": "Según % del mes", "iguales": "Partes iguales", "fijo": "Porcentaje fijo"}
-TOLERANCIA = 1  # pesos
+# Redondeo a moneda colombiana: la moneda más pequeña en circulación es de $50. Los valores que calcula la app
+# (lo que le toca a cada uno, saldos y transferencias) se redondean al múltiplo de $50 más cercano: 142.444 → 142.450.
+# Los gastos registrados se muestran tal cual los escribieron.
+REDONDEO = 50
+TOLERANCIA = REDONDEO / 2  # un saldo menor que medio redondeo se considera saldado
+
+
+def redondear(valor: float, paso: int = REDONDEO) -> float:
+    """Al múltiplo de `paso` más cercano; las mitades se alejan del cero (25 → 50, −25 → −50)."""
+    if valor is None or valor != valor:
+        return 0
+    signo = -1 if valor < 0 else 1
+    return signo * int(abs(valor) / paso + 0.5) * paso
+
+
+def redondear_saldos(saldos: pd.Series, paso: int = REDONDEO) -> pd.Series:
+    """Redondea saldos que suman cero sin que dejen de sumar cero: la diferencia del redondeo (como mucho
+    unos pocos pasos) se le carga al saldo más grande, que es el que menos se nota."""
+    r = saldos.map(lambda v: redondear(v, paso)).astype(float)
+    sobra = r.sum()
+    if abs(sobra) >= paso / 2 and not r.empty:
+        r.loc[r.abs().idxmax()] -= redondear(sobra, paso)
+    return r
 
 
 def mes_de(fecha) -> str:
@@ -152,6 +174,9 @@ def cuadre(gastos: pd.DataFrame, categorias: pd.DataFrame, porcentajes: pd.DataF
     tabla["envio"] = tabla["correo"].map(env).fillna(0)
     tabla["recibio"] = tabla["correo"].map(rec).fillna(0)
     tabla["saldo"] = tabla["pago"] - tabla["le_toca"] + tabla["envio"] - tabla["recibio"]
+    # A pesos colombianos ($50). El saldo se calcula exacto y se redondea al final para que siga sumando cero.
+    tabla["le_toca"] = tabla["le_toca"].map(redondear)
+    tabla["saldo"] = redondear_saldos(tabla["saldo"])
     return tabla
 
 
@@ -162,7 +187,7 @@ def simplificar(saldos: dict[str, float]) -> list[tuple[str, str, float]]:
     out, i, j = [], 0, 0
     while i < len(deben) and j < len(cobran):
         v = min(deben[i][1], cobran[j][1])
-        out.append((deben[i][0], cobran[j][0], round(v)))
+        out.append((deben[i][0], cobran[j][0], redondear(v)))
         deben[i][1] -= v
         cobran[j][1] -= v
         if deben[i][1] <= TOLERANCIA:

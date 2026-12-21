@@ -116,9 +116,10 @@ def fila_persona(nombre: str, indice: int, chips_html: str = "", detalle: str = 
 
 
 def chip_saldo(saldo: float) -> str:
-    if saldo > 1:
+    from core.reparto import TOLERANCIA
+    if saldo > TOLERANCIA:
         return chip(f"Le deben {pesos(saldo)}", "exito")
-    if saldo < -1:
+    if saldo < -TOLERANCIA:
         return chip(f"Debe {pesos(-saldo)}", "peligro")
     return chip("A paz y salvo", "neutro")
 
