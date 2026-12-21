@@ -17,6 +17,12 @@ REDONDEO = 50
 TOLERANCIA = REDONDEO / 2  # un saldo menor que medio redondeo se considera saldado
 
 
+def _num(serie: pd.Series) -> pd.Series:
+    """Números (float) sin vacíos. Con pandas 3, mapear una columna de texto con una tabla vacía devuelve texto,
+    y luego restar falla; por eso toda columna de plata pasa por aquí."""
+    return pd.to_numeric(serie, errors="coerce").fillna(0).astype(float)
+
+
 def redondear(valor: float, paso: int = REDONDEO) -> float:
     """Al múltiplo de `paso` más cercano; las mitades se alejan del cero (25 → 50, −25 → −50)."""
     if valor is None or valor != valor:
@@ -169,10 +175,10 @@ def cuadre(gastos: pd.DataFrame, categorias: pd.DataFrame, porcentajes: pd.DataF
     toca = reparto.groupby("correo")["le_toca"].sum() if not reparto.empty else pd.Series(dtype=float)
     env = pagos.groupby("de")["valor"].sum() if not pagos.empty else pd.Series(dtype=float)
     rec = pagos.groupby("para")["valor"].sum() if not pagos.empty else pd.Series(dtype=float)
-    tabla["pago"] = tabla["correo"].map(pago).fillna(0)
-    tabla["le_toca"] = tabla["correo"].map(toca).fillna(0)
-    tabla["envio"] = tabla["correo"].map(env).fillna(0)
-    tabla["recibio"] = tabla["correo"].map(rec).fillna(0)
+    tabla["pago"] = _num(tabla["correo"].map(pago))
+    tabla["le_toca"] = _num(tabla["correo"].map(toca))
+    tabla["envio"] = _num(tabla["correo"].map(env))
+    tabla["recibio"] = _num(tabla["correo"].map(rec))
     tabla["saldo"] = tabla["pago"] - tabla["le_toca"] + tabla["envio"] - tabla["recibio"]
     # A pesos colombianos ($50). El saldo se calcula exacto y se redondea al final para que siga sumando cero.
     tabla["le_toca"] = tabla["le_toca"].map(redondear)
@@ -254,8 +260,8 @@ def presupuesto_vs_real(categorias: pd.DataFrame, presupuestos: pd.DataFrame, ga
     real = g.groupby("id_categoria")["valor"].sum() if not g.empty else pd.Series(dtype=float)
     cats = categorias_del_mes(categorias, mes, gastos)
     t = pd.DataFrame({"id": cats["id"], "categoria": cats["nombre"]})
-    t["presupuesto"] = t["id"].map(pres).fillna(0)
-    t["real"] = t["id"].map(real).fillna(0)
+    t["presupuesto"] = _num(t["id"].map(pres))
+    t["real"] = _num(t["id"].map(real))
     t["diferencia"] = t["presupuesto"] - t["real"]
     t["usado"] = t.apply(lambda r: r["real"] / r["presupuesto"] if r["presupuesto"] else float("nan"), axis=1)
     t["estado"] = t["usado"].map(estado)

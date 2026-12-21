@@ -215,5 +215,5 @@ with t_hog:
         with st.form("nuevo_hogar", clear_on_submit=True):
             nombre = st.text_input("Nombre del nuevo hogar", placeholder="Ej. Casa de mis papás")
             if st.form_submit_button("Crear hogar", icon=":material/add_home:") and nombre.strip():
-                st.session_state["hogar"] = datos.crear_hogar(nombre, c["correo"], c["nombre"])
+                st.session_state["_ir_hogar"] = datos.crear_hogar(nombre, c["correo"], c["nombre"])
                 st.rerun()

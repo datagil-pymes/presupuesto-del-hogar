@@ -98,3 +98,16 @@ def test_cuadre_con_porcentajes_raros_queda_en_multiplos_de_50_y_se_salda():
     assert (de, para, v) == (L, C, 142_350)
     pagado = r.cuadre(g, cats(), p, pd.DataFrame([{"de": L, "para": C, "valor": v}]), [C, L])
     assert (pagado["saldo"] == 0).all() and r.simplificar(pagado.set_index("correo")["saldo"].to_dict()) == []
+
+
+def test_mes_sin_categorias_ni_gastos_no_falla():
+    """Meses antes de crear el hogar: tablas vacías (con pandas 3 las columnas de texto son de otro tipo)."""
+    c = cats().assign(desde="2027-01", hasta="")
+    vacio = pd.DataFrame(columns=["id", "fecha", "id_categoria", "valor", "pago", "mes"])
+    pres = pd.DataFrame(columns=["id", "mes", "id_categoria", "valor", "alcance"])
+    t = r.presupuesto_vs_real(c, pres, vacio, "2026-05")
+    assert t.empty
+    res = r.resumen_meses(c, pres, vacio, ["2026-11", "2026-12", "2027-01"])
+    assert list(res["presupuesto"]) == [0, 0, 3_150_000] and res["gastado"].sum() == 0
+    cu = r.cuadre(vacio, c, pcts(), pd.DataFrame(columns=["de", "para", "valor"]), [C, L])
+    assert (cu["saldo"] == 0).all()

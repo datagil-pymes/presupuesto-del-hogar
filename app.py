@@ -46,6 +46,10 @@ mis_hogares = datos.hogares_de(correo)
 id_hogar = None
 if not mis_hogares.empty:
     ids = mis_hogares["id"].tolist()
+    # Un hogar recién creado pide abrirse; el selector "hogar" no se puede cambiar después de dibujarlo,
+    # por eso se pasa por "_ir_hogar" y se aplica aquí, antes del selector.
+    if (nuevo := st.session_state.pop("_ir_hogar", None)) in ids:
+        st.session_state["hogar"] = nuevo
     if st.session_state.get("hogar") not in ids:
         st.session_state["hogar"] = ids[0]
     if len(ids) > 1:

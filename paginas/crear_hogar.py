@@ -14,5 +14,5 @@ with ui.tarjeta("crear"):
         st.caption("Se crea con tres categorías: Arriendo y Mercado y aseo (según el % del mes) y Cuota "
                    "apartamento (Fideicomiso) en partes iguales. Luego invitas a los demás.")
         if st.form_submit_button("Crear hogar", type="primary", icon=":material/add_home:") and nombre.strip():
-            st.session_state["hogar"] = datos.crear_hogar(nombre, c["correo"], c["nombre"])
+            st.session_state["_ir_hogar"] = datos.crear_hogar(nombre, c["correo"], c["nombre"])
             st.rerun()
