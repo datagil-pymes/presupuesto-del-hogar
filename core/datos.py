@@ -9,7 +9,7 @@ from __future__ import annotations
 import pandas as pd
 
 from core import sheets
-from core.reparto import escribir_fijos
+from core.reparto import REPARTOS, escribir_fijos
 
 CATEGORIAS_INICIALES = [
     ("Arriendo", "porcentaje", 1_050_000),
@@ -172,6 +172,65 @@ def guardar_categorias(id_hogar: str, quien: str, tabla: pd.DataFrame) -> None:
             nuevas.append({"id": sheets.nuevo_id(), "id_hogar": id_hogar, **fila})
     if nuevas:
         _b().agregar("Categorias", nuevas)
+    _escribio()
+
+
+def guardar_categoria(id_hogar: str, quien: str, id_categoria: str | None, nombre: str, reparto: str,
+                      presupuesto: float, activa: bool = True, fijos: dict[str, float] | None = None) -> str:
+    """Crea (id_categoria=None) o edita una categoría. `fijos` en fracción (0–1) y solo con reparto 'fijo'.
+
+    Devuelve el id de la categoría.
+    """
+    _exigir_admin(id_hogar, quien)
+    nombre = str(nombre or "").strip()
+    if not nombre:
+        raise ValueError("Escribe el nombre de la categoría.")
+    if reparto not in REPARTOS:
+        raise ValueError("Elige cómo se reparte la categoría.")
+    if presupuesto is None or float(presupuesto) < 0:
+        raise ValueError("El presupuesto no puede ser negativo.")
+    cats = del_hogar("Categorias", id_hogar)
+    otras = cats[cats["id"] != id_categoria] if id_categoria else cats
+    if (otras["nombre"].astype(str).str.strip().str.lower() == nombre.lower()).any():
+        raise ValueError(f"Ya existe una categoría llamada '{nombre}'.")
+    fila = {"nombre": nombre, "reparto": reparto, "presupuesto": float(presupuesto), "activa": bool(activa)}
+    if reparto == "fijo":
+        if not fijos or abs(sum(fijos.values()) - 1) > 0.0001:
+            raise ValueError("Los porcentajes fijos deben sumar 100 %.")
+        fila["fijos"] = escribir_fijos(fijos)
+    if id_categoria:
+        _del_hogar_o_error("Categorias", id_hogar, id_categoria)
+        _b().actualizar("Categorias", id_categoria, fila)
+    else:
+        orden = pd.to_numeric(cats["orden"], errors="coerce").max() if not cats.empty else 0
+        id_categoria = sheets.nuevo_id()
+        _b().agregar("Categorias", [{"id": id_categoria, "id_hogar": id_hogar, "fijos": "", **fila,
+                                     "orden": int(0 if pd.isna(orden) else orden) + 1}])
+    _escribio()
+    return id_categoria
+
+
+def activar_categoria(id_hogar: str, quien: str, id_categoria: str, activa: bool) -> None:
+    """Desactivar oculta la categoría al registrar gastos, pero conserva su historial."""
+    _exigir_admin(id_hogar, quien)
+    _del_hogar_o_error("Categorias", id_hogar, id_categoria)
+    _b().actualizar("Categorias", id_categoria, {"activa": bool(activa)})
+    _escribio()
+
+
+def mover_categoria(id_hogar: str, quien: str, id_categoria: str, paso: int) -> None:
+    """Sube (paso=-1) o baja (paso=+1) la categoría en el orden de las pantallas."""
+    _exigir_admin(id_hogar, quien)
+    ids = categorias(id_hogar)["id"].tolist()
+    if id_categoria not in ids:
+        raise SinPermiso("Ese registro no es de este hogar.")
+    i = ids.index(id_categoria)
+    j = i + paso
+    if not 0 <= j < len(ids):
+        return
+    ids[i], ids[j] = ids[j], ids[i]
+    for k, cid in enumerate(ids, start=1):   # renumera todo: arregla órdenes repetidos o vacíos
+        _b().actualizar("Categorias", cid, {"orden": k})
     _escribio()
 
 

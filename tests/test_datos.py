@@ -88,3 +88,30 @@ def test_categorias_y_presupuesto_del_mes():
     datos.guardar_presupuesto_mes(h, C, "2027-02", {arr: 1_100_000, iid: 90_000})
     p = datos.del_hogar("Presupuestos", h)
     assert len(p) == 1 and p.iloc[0]["valor"] == 1_100_000          # el igual al de siempre no se guarda
+
+
+def test_crear_editar_mover_y_desactivar_categoria():
+    h = datos.crear_hogar("Casa", C, "Christian")
+    datos.invitar(h, C, L, "Laura", "miembro")
+    nueva = datos.guardar_categoria(h, C, None, "Internet", "fijo", 90_000, fijos={C: 0.6, L: 0.4})
+    cats = datos.categorias(h)
+    assert cats["id"].tolist()[-1] == nueva
+    assert reparto.leer_fijos(cats.set_index("id").loc[nueva, "fijos"], [C, L])[L] == pytest.approx(0.4)
+
+    with pytest.raises(ValueError):                                   # nombre repetido
+        datos.guardar_categoria(h, C, None, "internet", "iguales", 0)
+    with pytest.raises(ValueError):                                   # fijos que no suman 100 %
+        datos.guardar_categoria(h, C, nueva, "Internet", "fijo", 0, fijos={C: 0.5, L: 0.2})
+    with pytest.raises(datos.SinPermiso):                             # un miembro no administra
+        datos.guardar_categoria(h, L, None, "Gas", "iguales", 0)
+
+    datos.guardar_categoria(h, C, nueva, "Internet y TV", "iguales", 120_000)
+    r = datos.categorias(h).set_index("id").loc[nueva]
+    assert r["nombre"] == "Internet y TV" and r["reparto"] == "iguales" and r["presupuesto"] == 120_000
+
+    datos.mover_categoria(h, C, nueva, -1)
+    assert datos.categorias(h)["id"].tolist()[-2] == nueva
+    datos.mover_categoria(h, C, datos.categorias(h)["id"].iloc[0], -1)   # el primero no sube más: no falla
+
+    datos.activar_categoria(h, C, nueva, False)
+    assert nueva not in datos.categorias(h, solo_activas=True)["id"].tolist()

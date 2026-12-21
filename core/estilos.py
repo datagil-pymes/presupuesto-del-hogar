@@ -531,6 +531,15 @@ div[class*="st-key-card_"]:hover {{
     color: var(--dg-texto);
 }}
 
+/* ── Categorías (Miembros y categorías): nombre + chips en una tarjeta ── */
+.dg-cat {{ padding: 6px 8px 12px 8px; display: flex; flex-direction: column; gap: 6px; }}
+.dg-cat-nombre {{ font-weight: 800; font-size: 16px; color: var(--dg-texto); overflow-wrap: anywhere; }}
+div[class*="st-key-card_cat_"] {{ margin-bottom: 10px; padding: 6px 10px !important; }}
+/* El botón de desactivar va envuelto en un contenedor (para pintarlo de rojo); su envoltorio
+   no debe estirarse dentro de la fila horizontal de botones. */
+[data-testid="stLayoutWrapper"]:has(> div[class*="st-key-danger_desact_"]),
+div[class*="st-key-danger_desact_"] {{ width: auto !important; flex: 0 0 auto !important; }}
+
 /* ── Login: tarjeta centrada con acento de marca ──────────────────────── */
 .dg-login-acento {{
     height: 6px;

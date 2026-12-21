@@ -1,8 +1,140 @@
 """Miembros y categorías: invitaciones, roles, categorías del hogar y reparto fijo."""
-import pandas as pd
+from html import escape
+
 import streamlit as st
 
 from core import datos, reparto, sesion, ui
+
+# ---------------------------------------------------------------- categorías
+REPARTO_INFO = {
+    "porcentaje": (":material/percent:", "Según el % del mes", "Cada uno paga según el porcentaje que definan ese mes."),
+    "iguales": (":material/balance:", "Partes iguales", "Se divide igual entre todos los miembros."),
+    "fijo": (":material/tune:", "Porcentaje fijo", "Tú defines un % para cada persona que no cambia de mes a mes."),
+}
+
+
+def _dialogo_categoria(c: dict, cat=None) -> None:
+    """Formulario de crear/editar. Sin st.form para que el reparto fijo reaccione al instante."""
+    nom, correos = c["nombres"], c["correos"]
+    k = cat["id"] if cat is not None else "nueva"
+    nombre = st.text_input("Nombre", value="" if cat is None else cat["nombre"],
+                           placeholder="Ej. Servicios, Internet, Mascotas…", key=f"dc_nom_{k}")
+    reparto_sel = st.segmented_control(
+        "¿Cómo se reparte?", list(REPARTO_INFO), default="porcentaje" if cat is None else cat["reparto"],
+        format_func=lambda r: REPARTO_INFO[r][1], key=f"dc_rep_{k}", width="stretch") or "porcentaje"
+    st.caption(REPARTO_INFO[reparto_sel][2])
+
+    fijos = None
+    if reparto_sel == "fijo":
+        actual = reparto.leer_fijos("" if cat is None else cat["fijos"], correos)
+        cols = st.columns(len(correos))
+        partes = {k2: col.number_input(f"{nom.get(k2, k2)} (%)", 0.0, 100.0, round(actual[k2] * 100, 1), 5.0,
+                                       key=f"dc_fijo_{k}_{k2}") for col, k2 in zip(cols, correos)}
+        suma = sum(partes.values())
+        if abs(suma - 100) > 0.01:
+            st.markdown(ui.chip(f"Suman {suma:g} %: deben sumar 100 %", "peligro"), unsafe_allow_html=True)
+        else:
+            st.markdown(ui.chip("Suman 100 %", "exito"), unsafe_allow_html=True)
+        fijos = {k2: v / 100 for k2, v in partes.items()}
+
+    presupuesto = st.number_input("Presupuesto mensual ($)", min_value=0, step=10_000,
+                                  value=0 if cat is None else int(cat["presupuesto"] or 0), key=f"dc_pres_{k}",
+                                  help="Cuánto planean gastar al mes. Puedes cambiarlo solo para un mes en "
+                                       "Presupuesto del mes.")
+    activa = True if cat is None else st.toggle("Activa (aparece al registrar gastos)", value=bool(cat["activa"]),
+                                                key=f"dc_act_{k}")
+
+    a, b = st.columns(2)
+    if a.button("Cancelar", width="stretch", key=f"dc_cancel_{k}"):
+        st.rerun()
+    if b.button("Crear categoría" if cat is None else "Guardar cambios", type="primary", width="stretch",
+                icon=":material/check:", key=f"dc_ok_{k}"):
+        try:
+            datos.guardar_categoria(c["hogar"], c["correo"], None if cat is None else cat["id"], nombre,
+                                    reparto_sel, presupuesto, activa, fijos)
+            st.session_state["_aviso_cat"] = f"Categoría '{nombre.strip()}' " + ("creada" if cat is None else "guardada")
+            st.rerun()
+        except (ValueError, datos.SinPermiso) as e:
+            st.error(str(e))
+
+
+@st.dialog("Nueva categoría")
+def _nueva_categoria(c: dict) -> None:
+    _dialogo_categoria(c)
+
+
+@st.dialog("Editar categoría")
+def _editar_categoria(c: dict, cat) -> None:
+    _dialogo_categoria(c, cat)
+
+
+def _detalle_reparto(cat, c: dict) -> str:
+    if cat["reparto"] != "fijo":
+        return REPARTO_INFO.get(cat["reparto"], ("", cat["reparto"], ""))[1]
+    f = reparto.leer_fijos(cat["fijos"], c["correos"])
+    return " · ".join(f"{c['nombres'].get(k, k)} {v * 100:.0f} %" for k, v in f.items())
+
+
+def _seccion_categorias(c: dict) -> None:
+    h = c["hogar"]
+    if aviso := st.session_state.pop("_aviso_cat", None):
+        st.toast(aviso, icon=":material/check_circle:")
+    cats = datos.categorias(h)
+    activas = cats[cats["activa"]]
+
+    cab, accion = st.columns([3, 1.2], vertical_alignment="center")
+    with cab:
+        vista = st.segmented_control("Ver", ["Activas", "Inactivas", "Todas"], default="Activas",
+                                     label_visibility="collapsed", key="cat_vista") or "Activas"
+    if c["admin"] and accion.button("Nueva categoría", type="primary", icon=":material/add:", width="stretch"):
+        _nueva_categoria(c)
+
+    k1, k2 = ui.kpis("categorias", 2)
+    k1.metric("Categorías activas", len(activas), help=f"{len(cats) - len(activas)} inactivas")
+    k2.metric("Presupuesto mensual", ui.pesos(activas["presupuesto"].sum()), help="Suma de las categorías activas.")
+
+    lista = {"Activas": activas, "Inactivas": cats[~cats["activa"]], "Todas": cats}[vista]
+    if lista.empty:
+        st.info("No hay categorías inactivas." if vista == "Inactivas" else "Todavía no hay categorías.")
+    orden_ids = cats["id"].tolist()
+    for _, cat in lista.iterrows():
+        pos = orden_ids.index(cat["id"])
+        icono = REPARTO_INFO.get(cat["reparto"], (":material/category:",))[0]
+        with ui.tarjeta(f"cat_{cat['id']}"):
+            info, botones = st.columns([3, 2], vertical_alignment="center")
+            chips = ui.chip(_detalle_reparto(cat, c), "marca")
+            chips += ui.chip(f"{ui.pesos(cat['presupuesto'])} al mes", "neutro") if cat["presupuesto"] else \
+                ui.chip("Sin presupuesto", "neutro")
+            chips += "" if cat["activa"] else ui.chip("Inactiva", "peligro")
+            info.markdown(f"<div class='dg-cat'><div class='dg-cat-nombre'>{escape(cat['nombre'])}</div>"
+                          f"<div class='dg-fila-chips'>{chips}</div></div>", unsafe_allow_html=True)
+            if not c["admin"]:
+                continue
+            with botones, st.container(horizontal=True, horizontal_alignment="right", gap="small"):
+                if st.button("", icon=":material/arrow_upward:", key=f"sube_{cat['id']}", help="Subir",
+                             disabled=pos == 0):
+                    datos.mover_categoria(h, c["correo"], cat["id"], -1)
+                    st.rerun()
+                if st.button("", icon=":material/arrow_downward:", key=f"baja_{cat['id']}", help="Bajar",
+                             disabled=pos == len(orden_ids) - 1):
+                    datos.mover_categoria(h, c["correo"], cat["id"], 1)
+                    st.rerun()
+                if st.button("Editar", icon=":material/edit:", key=f"edita_{cat['id']}"):
+                    _editar_categoria(c, cat)
+                if cat["activa"]:
+                    with st.container(key=f"danger_desact_{cat['id']}"):
+                        if st.button("", icon=":material/visibility_off:", key=f"desact_{cat['id']}",
+                                     help="Desactivar: deja de aparecer al registrar gastos, conserva el historial"):
+                            datos.activar_categoria(h, c["correo"], cat["id"], False)
+                            st.session_state["_aviso_cat"] = f"'{cat['nombre']}' quedó inactiva"
+                            st.rerun()
+                elif st.button("Activar", icon=":material/visibility:", key=f"act_{cat['id']}"):
+                    datos.activar_categoria(h, c["correo"], cat["id"], True)
+                    st.session_state["_aviso_cat"] = f"'{cat['nombre']}' está activa de nuevo"
+                    st.rerun()
+    st.caption("Las categorías no se borran para no perder el historial: desactívalas. Las flechas cambian el orden "
+               "en que aparecen en las pantallas.")
+
 
 c = sesion.ctx()
 h, nom = c["hogar"], c["nombres"]
@@ -50,44 +182,7 @@ with t_mie:
         st.caption("La app no envía correos: avísale a la persona que entre con ese correo a la dirección de la app.")
 
 with t_cat:
-    cats = datos.categorias(h)
-    tabla = pd.DataFrame({"id": cats["id"], "nombre": cats["nombre"], "reparto": cats["reparto"],
-                          "presupuesto": cats["presupuesto"], "activa": cats["activa"], "fijos": cats["fijos"]})
-    edit = st.data_editor(
-        tabla, num_rows="dynamic" if c["admin"] else "fixed", disabled=not c["admin"], hide_index=True,
-        width="stretch", key="cats",
-        column_config={"id": None, "fijos": None,
-                       "nombre": st.column_config.TextColumn("Categoría", required=True),
-                       "reparto": st.column_config.SelectboxColumn("Reparto", options=list(reparto.REPARTOS),
-                                                                   default="porcentaje", required=True,
-                                                                   help="porcentaje = según el % del mes · iguales = "
-                                                                        "partes iguales · fijo = % fijo por persona"),
-                       "presupuesto": st.column_config.NumberColumn("Presupuesto mensual ($)", min_value=0,
-                                                                    step=10000, format="localized"),
-                       "activa": st.column_config.CheckboxColumn("Activa", default=True)})
-    st.caption("Para no perder el historial, una categoría no se borra: desmarca 'Activa'. El orden de la tabla "
-               "es el orden en las pantallas.")
-    if c["admin"] and st.button("Guardar categorías", type="primary"):
-        datos.guardar_categorias(h, c["correo"], edit)
-        st.toast("Categorías guardadas", icon=":material/check_circle:")
-        st.rerun()
-
-    fijas = cats[cats["reparto"] == "fijo"]
-    if c["admin"] and not fijas.empty:
-        st.markdown("##### Porcentaje fijo por persona")
-        for _, r in fijas.iterrows():
-            actual = reparto.leer_fijos(r["fijos"], c["correos"])
-            with st.form(f"fijo_{r['id']}"):
-                st.markdown(f"**{r['nombre']}**")
-                cols = st.columns(len(c["correos"]))
-                partes = {k: col.number_input(nom.get(k, k), 0.0, 100.0, round(actual[k] * 100, 1), 1.0,
-                                              key=f"f_{r['id']}_{k}") for col, k in zip(cols, c["correos"])}
-                if st.form_submit_button("Guardar"):
-                    if abs(sum(partes.values()) - 100) > 0.01:
-                        st.error("Los porcentajes deben sumar 100 %.")
-                    else:
-                        datos.guardar_fijos(h, c["correo"], r["id"], {k: v / 100 for k, v in partes.items()})
-                        st.rerun()
+    _seccion_categorias(c)
 
 with t_hog:
     for _, r in datos.hogares_de(c["correo"]).iterrows():
