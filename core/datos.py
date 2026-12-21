@@ -11,8 +11,8 @@ import pandas as pd
 from core import sheets
 from datetime import date
 
-from core.reparto import (REPARTOS, es_mes, escribir_fijos, mes_de, mes_gasto, presupuesto_categoria,
-                          sumar_meses)
+from core.reparto import (REPARTOS, es_mes, escribir_fijos, mes_de, mes_gasto, porcentajes_detalle,
+                          presupuesto_categoria, sumar_meses)
 
 CATEGORIAS_INICIALES = [
     ("Arriendo", "porcentaje", 1_050_000),
@@ -273,18 +273,48 @@ def guardar_fijos(id_hogar: str, quien: str, id_categoria: str, partes: dict[str
     _escribio()
 
 
-def guardar_porcentajes(id_hogar: str, quien: str, mes: str, partes: dict[str, float]) -> None:
-    """Reemplaza los % de ese mes. `partes` en porcentaje (0–100) y deben sumar 100."""
+def guardar_porcentajes(id_hogar: str, quien: str, mes: str, partes: dict[str, float],
+                        alcance: str = "desde") -> None:
+    """Guarda el % de cada miembro (0–100, deben sumar 100) para `mes`. Los meses anteriores nunca cambian.
+
+    alcance='desde': vale para `mes` y TODOS los siguientes; borra los % guardados en meses posteriores.
+    alcance='mes'  : vale solo para `mes`; el mes siguiente conserva el % que traía (se guarda explícito).
+    """
     _exigir_miembro(id_hogar, quien)
+    if alcance not in ("desde", "mes"):
+        raise ValueError("Alcance inválido.")
+    if not es_mes(mes):
+        raise ValueError("Mes inválido.")
+    if any(float(v) < 0 for v in partes.values()):
+        raise ValueError("Ningún porcentaje puede ser negativo.")
     if abs(sum(partes.values()) - 100) > 0.01:
         raise ValueError(f"Los porcentajes suman {sum(partes.values()):g} %, deben sumar 100 %.")
     viejos = del_hogar("Porcentajes", id_hogar)
-    ids = viejos.loc[viejos["mes"] == mes, "id"].tolist()
+    correos = list(partes)
+    nuevas = [{"id": sheets.nuevo_id(), "id_hogar": id_hogar, "mes": mes, "correo": c, "porcentaje": float(v)}
+              for c, v in partes.items()]
+    if alcance == "desde":
+        borrar = viejos.loc[viejos["mes"] >= mes, "id"].tolist()
+    else:
+        borrar = viejos.loc[viejos["mes"] == mes, "id"].tolist()
+        siguiente = sumar_meses(mes, 1)
+        if viejos[viejos["mes"] == siguiente].empty:          # el mes siguiente sigue con lo que traía
+            antes, _ = porcentajes_detalle(viejos, correos, siguiente)
+            nuevas += [{"id": sheets.nuevo_id(), "id_hogar": id_hogar, "mes": siguiente, "correo": c,
+                        "porcentaje": round(v * 100, 4)} for c, v in antes.items()]
+    if borrar:
+        _b().eliminar("Porcentajes", borrar)
+    _b().agregar("Porcentajes", nuevas)
+    _escribio()
+
+
+def eliminar_porcentajes(id_hogar: str, quien: str, mes: str) -> None:
+    """Borra los % guardados de `mes`: ese mes vuelve a heredar los del último mes anterior guardado."""
+    _exigir_miembro(id_hogar, quien)
+    ids = del_hogar("Porcentajes", id_hogar).query("mes == @mes")["id"].tolist()
     if ids:
         _b().eliminar("Porcentajes", ids)
-    _b().agregar("Porcentajes", [{"id": sheets.nuevo_id(), "id_hogar": id_hogar, "mes": mes, "correo": c,
-                                  "porcentaje": v} for c, v in partes.items()])
-    _escribio()
+        _escribio()
 
 
 def guardar_presupuesto(id_hogar: str, quien: str, mes: str, valores: dict[str, float],

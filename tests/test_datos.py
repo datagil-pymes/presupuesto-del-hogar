@@ -218,3 +218,28 @@ def test_categorias_antiguas_sin_desde_existen_desde_que_se_creo_el_hogar():
     assert set(cats["desde"]) == {"2026-12"}
     assert reparto.presupuesto_mes(cats, datos.del_hogar("Presupuestos", h), "2026-11").empty
     assert len(reparto.presupuesto_mes(cats, datos.del_hogar("Presupuestos", h), "2026-12")) == 3
+
+
+def test_porcentajes_desde_un_mes_reemplazan_los_siguientes():
+    """El caso reportado: 60 % guardado en enero y luego 66 % en diciembre; enero seguía en 60 %."""
+    h, _ = _hogar_con_laura()
+    pct = lambda m: reparto.porcentajes_detalle(datos.del_hogar("Porcentajes", h), [C, L], m)
+    datos.guardar_porcentajes(h, C, "2027-01", {C: 60, L: 40}, "mes")
+    datos.guardar_porcentajes(h, C, "2026-12", {C: 66, L: 34}, "mes")       # solo diciembre: enero sigue en 60
+    assert pct("2026-12")[0][C] == pytest.approx(0.66) and pct("2027-01")[0][C] == pytest.approx(0.60)
+    datos.guardar_porcentajes(h, C, "2026-12", {C: 66, L: 34}, "desde")     # diciembre en adelante
+    assert pct("2027-01")[0][C] == pytest.approx(0.66) and pct("2027-06") == (pytest.approx({C: 0.66, L: 0.34}), "2026-12")
+    assert pct("2026-11") == (pytest.approx({C: 0.5, L: 0.5}), None)          # antes: partes iguales, sin origen
+
+
+def test_porcentajes_solo_un_mes_y_borrar():
+    h, _ = _hogar_con_laura()
+    pct = lambda m: reparto.porcentajes_detalle(datos.del_hogar("Porcentajes", h), [C, L], m)[0][C]
+    datos.guardar_porcentajes(h, C, "2027-01", {C: 66, L: 34})               # por defecto: desde
+    datos.guardar_porcentajes(h, C, "2027-03", {C: 50, L: 50}, "mes")       # solo marzo
+    assert pct("2027-02") == pytest.approx(0.66) and pct("2027-03") == pytest.approx(0.5)
+    assert pct("2027-04") == pytest.approx(0.66) and pct("2027-09") == pytest.approx(0.66)
+    datos.eliminar_porcentajes(h, C, "2027-03")                             # marzo vuelve a heredar enero
+    assert pct("2027-03") == pytest.approx(0.66)
+    with pytest.raises(ValueError):
+        datos.guardar_porcentajes(h, C, "2027-05", {C: 70, L: 20})

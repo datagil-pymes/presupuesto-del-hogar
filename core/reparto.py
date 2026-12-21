@@ -123,6 +123,23 @@ def porcentajes_mes(porcentajes: pd.DataFrame, correos: list[str], mes: str) -> 
     return {c: 1 / len(correos) for c in correos}
 
 
+def porcentajes_detalle(porcentajes: pd.DataFrame, correos: list[str], mes: str) -> tuple[dict, str | None]:
+    """Como porcentajes_mes, pero dice también de qué mes salen: el mismo `mes` si se guardó para ese mes,
+    un mes anterior si se heredan, o None si no hay ninguno guardado (partes iguales)."""
+    if not correos:
+        return {}, None
+    p = porcentajes[porcentajes["correo"].isin(correos)] if not porcentajes.empty else porcentajes
+    if not p.empty:
+        previos = p[p["mes"] <= mes]
+        if not previos.empty:
+            ultimo = previos["mes"].max()
+            fila = previos[previos["mes"] == ultimo].groupby("correo")["porcentaje"].last()
+            total = fila.sum()
+            if total > 0:
+                return {c: float(fila.get(c, 0)) / total for c in correos}, ultimo
+    return {c: 1 / len(correos) for c in correos}, None
+
+
 def leer_fijos(texto: str, correos: list[str]) -> dict[str, float]:
     partes = {}
     for trozo in str(texto or "").split(";"):
