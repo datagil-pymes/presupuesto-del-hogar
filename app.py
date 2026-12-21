@@ -77,7 +77,7 @@ if id_hogar:
             st.Page("paginas/presupuesto.py", title="Presupuesto del mes", icon=":material/donut_small:",
                     url_path="presupuesto"),
             st.Page("paginas/cuadre.py", title="Cuentas entre nosotros", icon=":material/handshake:", url_path="cuadre"),
-            st.Page("paginas/resumen.py", title="Resumen del año", icon=":material/insights:", url_path="resumen"),
+            st.Page("paginas/resumen.py", title="Resumen", icon=":material/insights:", url_path="resumen"),
         ],
         "Hogar": [st.Page("paginas/ajustes.py", title="Miembros y categorías", icon=":material/settings:",
                           url_path="ajustes")],

@@ -4,6 +4,7 @@ from html import escape
 import streamlit as st
 
 from core import datos, reparto, sesion, ui
+from core.vistas import nombre_mes
 
 # ---------------------------------------------------------------- categorías
 REPARTO_INFO = {
@@ -37,10 +38,22 @@ def _dialogo_categoria(c: dict, cat=None) -> None:
             st.markdown(ui.chip("Suman 100 %", "exito"), unsafe_allow_html=True)
         fijos = {k2: v / 100 for k2, v in partes.items()}
 
-    presupuesto = st.number_input("Presupuesto mensual ($)", min_value=0, step=10_000,
-                                  value=0 if cat is None else int(cat["presupuesto"] or 0), key=f"dc_pres_{k}",
-                                  help="Cuánto planean gastar al mes. Puedes cambiarlo solo para un mes en "
-                                       "Presupuesto del mes.")
+    hoy = datos.mes_actual()
+    desde = None
+    if cat is None:
+        opciones = reparto.rango_meses(reparto.sumar_meses(hoy, -12), reparto.sumar_meses(hoy, 6))[::-1]
+        desde = st.selectbox("Existe desde", opciones, index=opciones.index(hoy), key=f"dc_desde_{k}",
+                             format_func=nombre_mes,
+                             help="Antes de este mes la categoría no aparece en el presupuesto ni en el resumen.")
+        valor_actual = 0
+    else:
+        valor_actual = reparto.presupuesto_categoria(cat, datos.del_hogar("Presupuestos", c["hogar"]), hoy)
+    presupuesto = st.number_input(
+        "Presupuesto mensual ($)" if cat is None else f"Presupuesto mensual desde {nombre_mes(hoy)} ($)",
+        min_value=0, step=10_000, value=int(valor_actual), key=f"dc_pres_{k}",
+        help="Cuánto planean gastar al mes." if cat is None else
+             "Si lo cambias, aplica desde este mes en adelante: los meses anteriores conservan su presupuesto. "
+             "Para un mes puntual, usa Presupuesto del mes.")
     activa = True if cat is None else st.toggle("Activa (aparece al registrar gastos)", value=bool(cat["activa"]),
                                                 key=f"dc_act_{k}")
 
@@ -51,7 +64,7 @@ def _dialogo_categoria(c: dict, cat=None) -> None:
                 icon=":material/check:", key=f"dc_ok_{k}"):
         try:
             datos.guardar_categoria(c["hogar"], c["correo"], None if cat is None else cat["id"], nombre,
-                                    reparto_sel, presupuesto, activa, fijos)
+                                    reparto_sel, presupuesto, activa, fijos, desde=desde)
             st.session_state["_aviso_cat"] = f"Categoría '{nombre.strip()}' " + ("creada" if cat is None else "guardada")
             st.rerun()
         except (ValueError, datos.SinPermiso) as e:
@@ -81,6 +94,9 @@ def _seccion_categorias(c: dict) -> None:
         st.toast(aviso, icon=":material/check_circle:")
     cats = datos.categorias(h)
     activas = cats[cats["activa"]]
+    hoy = datos.mes_actual()
+    pres_hoy = reparto.presupuesto_mes(cats, datos.del_hogar("Presupuestos", h), hoy)
+    pres_tabla = datos.del_hogar("Presupuestos", h)
 
     cab, accion = st.columns([3, 1.2], vertical_alignment="center")
     with cab:
@@ -91,7 +107,8 @@ def _seccion_categorias(c: dict) -> None:
 
     k1, k2 = ui.kpis("categorias", 2)
     k1.metric("Categorías activas", len(activas), help=f"{len(cats) - len(activas)} inactivas")
-    k2.metric("Presupuesto mensual", ui.pesos(activas["presupuesto"].sum()), help="Suma de las categorías activas.")
+    k2.metric(f"Presupuesto de {nombre_mes(hoy).split()[0].lower()}", ui.pesos(pres_hoy.sum()),
+              help="Suma de las categorías vigentes este mes.")
 
     lista = {"Activas": activas, "Inactivas": cats[~cats["activa"]], "Todas": cats}[vista]
     if lista.empty:
@@ -103,9 +120,15 @@ def _seccion_categorias(c: dict) -> None:
         with ui.tarjeta(f"cat_{cat['id']}"):
             info, botones = st.columns([3, 2], vertical_alignment="center")
             chips = ui.chip(_detalle_reparto(cat, c), "marca")
-            chips += ui.chip(f"{ui.pesos(cat['presupuesto'])} al mes", "neutro") if cat["presupuesto"] else \
+            valor_hoy = reparto.presupuesto_categoria(cat, pres_tabla, hoy)
+            chips += ui.chip(f"{ui.pesos(valor_hoy)} al mes", "neutro") if valor_hoy else \
                 ui.chip("Sin presupuesto", "neutro")
-            chips += "" if cat["activa"] else ui.chip("Inactiva", "peligro")
+            desde_c, hasta_c = str(cat.get("desde", "") or ""), str(cat.get("hasta", "") or "")
+            if reparto.es_mes(desde_c) and desde_c > hoy:
+                chips += ui.chip(f"Empieza en {nombre_mes(desde_c)}", "alerta")
+            if not cat["activa"]:
+                chips += ui.chip(f"Inactiva desde {nombre_mes(reparto.sumar_meses(hasta_c, 1))}"
+                                 if reparto.es_mes(hasta_c) else "Inactiva", "peligro")
             info.markdown(f"<div class='dg-cat'><div class='dg-cat-nombre'>{escape(cat['nombre'])}</div>"
                           f"<div class='dg-fila-chips'>{chips}</div></div>", unsafe_allow_html=True)
             if not c["admin"]:
@@ -124,7 +147,8 @@ def _seccion_categorias(c: dict) -> None:
                 if cat["activa"]:
                     with st.container(key=f"danger_desact_{cat['id']}"):
                         if st.button("", icon=":material/visibility_off:", key=f"desact_{cat['id']}",
-                                     help="Desactivar: deja de aparecer al registrar gastos, conserva el historial"):
+                                     help="Desactivar desde este mes: deja de aparecer al registrar gastos y en el "
+                                          "presupuesto; los meses anteriores la conservan"):
                             datos.activar_categoria(h, c["correo"], cat["id"], False)
                             st.session_state["_aviso_cat"] = f"'{cat['nombre']}' quedó inactiva"
                             st.rerun()
@@ -132,8 +156,8 @@ def _seccion_categorias(c: dict) -> None:
                     datos.activar_categoria(h, c["correo"], cat["id"], True)
                     st.session_state["_aviso_cat"] = f"'{cat['nombre']}' está activa de nuevo"
                     st.rerun()
-    st.caption("Las categorías no se borran para no perder el historial: desactívalas. Las flechas cambian el orden "
-               "en que aparecen en las pantallas.")
+    st.caption("Las categorías no se borran para no perder el historial: desactívalas y desaparecen desde este mes. "
+               "Los valores de las tarjetas son los de este mes. Las flechas cambian el orden en las pantallas.")
 
 
 c = sesion.ctx()

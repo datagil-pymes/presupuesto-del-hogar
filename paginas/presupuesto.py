@@ -1,5 +1,4 @@
 """Presupuesto del mes: cómo va cada categoría, el % de cada uno y el presupuesto de ese mes."""
-import pandas as pd
 import streamlit as st
 
 from core import datos, reparto, sesion, ui
@@ -49,20 +48,44 @@ with t_pct:
                 st.rerun()
             except (ValueError, datos.SinPermiso) as e:
                 st.error(str(e))
-    otros = cats[cats["activa"] & (cats["reparto"] != "porcentaje")]
+    del_mes = reparto.categorias_del_mes(cats, mes, gastos)
+    otros = del_mes[del_mes["reparto"] != "porcentaje"]
     for _, r in otros.iterrows():
         f = reparto.fracciones(r, c["correos"], pcts, mes)
         st.caption(f"{r['nombre']}: {reparto.REPARTOS[r['reparto']].lower()} — "
                    + ", ".join(f"{nom.get(k, k)} {v * 100:.0f} %" for k, v in f.items()))
 
 with t_pres:
-    st.caption("Cambia el presupuesto solo para este mes. El de siempre se cambia en Miembros y categorías.")
-    tabla = pd.DataFrame({"id": pv["id"], "Categoría": pv["categoria"], "Presupuesto": pv["presupuesto"]})
-    edit = st.data_editor(tabla, hide_index=True, width="stretch", disabled=["id", "Categoría"],
-                          column_config={"id": None, "Presupuesto": st.column_config.NumberColumn(
-                              f"Presupuesto {nombre_mes(mes)} ($)", min_value=0, step=10000, format="localized")},
-                          key=f"pres_{mes}")
-    if st.button("Guardar presupuesto del mes", type="primary"):
-        datos.guardar_presupuesto_mes(h, c["correo"], mes, dict(zip(edit["id"], edit["Presupuesto"])))
-        st.toast("Presupuesto del mes guardado", icon=":material/check_circle:")
-        st.rerun()
+    st.markdown(f"##### Presupuesto de {nombre_mes(mes)}")
+    st.caption("Los meses anteriores nunca cambian. Elige si el cambio sigue en los meses siguientes o es solo "
+               "para este mes. Las categorías nuevas se crean en Miembros y categorías, desde el mes que digas.")
+    alcance = st.segmented_control(
+        "Aplicar el cambio a", ["desde", "mes"], default="desde", key=f"alc_{mes}",
+        format_func=lambda a: f"{nombre_mes(mes)} y los siguientes" if a == "desde" else f"Solo {nombre_mes(mes)}",
+        width="stretch") or "desde"
+    if pv.empty:
+        st.info("Este mes no tiene categorías vigentes.")
+    else:
+        with st.form(f"pres_{mes}", border=False):
+            cols = st.columns(2)
+            nuevos = {}
+            for i, (_, r) in enumerate(pv.iterrows()):
+                nuevos[r["id"]] = cols[i % 2].number_input(
+                    r["categoria"], min_value=0, step=10_000, value=int(r["presupuesto"]), key=f"pv_{mes}_{r['id']}",
+                    help=f"Gastado en {nombre_mes(mes)}: {ui.pesos(r['real'])}")
+            st.caption(f"Total del mes: {ui.pesos(sum(nuevos.values()))} (antes {ui.pesos(pv['presupuesto'].sum())}). "
+                       "El total se actualiza al guardar.")
+            if st.form_submit_button("Guardar presupuesto", type="primary", icon=":material/check:", width="stretch"):
+                cambiados = {k: v for k, v in nuevos.items()
+                             if abs(v - float(pv.set_index("id").loc[k, "presupuesto"])) >= 1}
+                if not cambiados:
+                    st.info("No cambiaste ningún valor.")
+                else:
+                    try:
+                        datos.guardar_presupuesto(h, c["correo"], mes, cambiados, alcance)
+                        st.toast(f"Presupuesto guardado ({len(cambiados)} categoría(s)) "
+                                 + (f"desde {nombre_mes(mes)}" if alcance == "desde" else f"solo para {nombre_mes(mes)}"),
+                                 icon=":material/check_circle:")
+                        st.rerun()
+                    except (ValueError, datos.SinPermiso) as e:
+                        st.error(str(e))

@@ -17,6 +17,66 @@ def mes_de(fecha) -> str:
     return pd.Timestamp(fecha).strftime("%Y-%m")
 
 
+def es_mes(v) -> bool:
+    """'2026-12' sí; '', None, 'abc' no."""
+    v = str(v or "").strip()
+    return len(v) == 7 and v[4] == "-" and v[:4].isdigit() and v[5:].isdigit() and 1 <= int(v[5:]) <= 12
+
+
+def mes_gasto(g) -> str:
+    """Mes al que corresponde un gasto: el elegido al registrarlo o, si no hay, el de la fecha de pago."""
+    m = g.get("mes", "") if hasattr(g, "get") else ""
+    return str(m).strip() if es_mes(m) else mes_de(g["fecha"])
+
+
+def meses_de_gastos(gastos: pd.DataFrame) -> pd.Series:
+    if gastos.empty:
+        return pd.Series(dtype=str)
+    if "mes" not in gastos:
+        return gastos["fecha"].map(mes_de)
+    return gastos.apply(mes_gasto, axis=1)
+
+
+def sumar_meses(mes: str, n: int) -> str:
+    a, m = map(int, mes.split("-"))
+    total = a * 12 + (m - 1) + n
+    return f"{total // 12:04d}-{total % 12 + 1:02d}"
+
+
+def rango_meses(desde: str, hasta: str) -> list[str]:
+    out, m = [], desde
+    while m <= hasta:
+        out.append(m)
+        m = sumar_meses(m, 1)
+    return out
+
+
+# ---------------------------------------------------------------- vigencia de categorías
+def vigente(categoria, mes: str) -> bool:
+    """¿La categoría existe en `mes`? Desde su mes de inicio y hasta su mes final (si la desactivaron).
+
+    Categorías antiguas sin 'desde' existen siempre; una inactiva sin 'hasta' (datos viejos) no cuenta.
+    """
+    desde = str(categoria.get("desde", "") or "").strip()
+    hasta = str(categoria.get("hasta", "") or "").strip()
+    if es_mes(desde) and mes < desde:
+        return False
+    if es_mes(hasta):
+        return mes <= hasta
+    return bool(categoria.get("activa", True))
+
+
+def categorias_del_mes(categorias: pd.DataFrame, mes: str, gastos: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Categorías vigentes en `mes`, más las que tengan gastos ese mes aunque no estén vigentes."""
+    if categorias.empty:
+        return categorias
+    con_gastos = set()
+    if gastos is not None and not gastos.empty:
+        con_gastos = set(gastos.loc[meses_de_gastos(gastos) == mes, "id_categoria"])
+    m = categorias.apply(lambda c: vigente(c, mes) or c["id"] in con_gastos, axis=1)
+    return categorias[m].sort_values(["orden", "nombre"]).reset_index(drop=True)
+
+
 # ---------------------------------------------------------------- porcentajes
 def porcentajes_mes(porcentajes: pd.DataFrame, correos: list[str], mes: str) -> dict[str, float]:
     """% de cada miembro en `mes` (fracciones que suman 1). Si ese mes no tiene, usa el último mes
@@ -71,7 +131,7 @@ def repartir(gastos: pd.DataFrame, categorias: pd.DataFrame, porcentajes: pd.Dat
     cats = categorias.set_index("id")
     filas = []
     for _, g in gastos.iterrows():
-        mes = mes_de(g["fecha"])
+        mes = mes_gasto(g)
         cat = cats.loc[g["id_categoria"]] if g["id_categoria"] in cats.index else {"reparto": "porcentaje"}
         for c, f in fracciones(cat, correos, porcentajes, mes).items():
             filas.append({"id": g["id"], "correo": c, "le_toca": g["valor"] * f, "mes": mes})
@@ -113,14 +173,43 @@ def simplificar(saldos: dict[str, float]) -> list[tuple[str, str, float]]:
 
 
 # ---------------------------------------------------------------- presupuesto
+def _alcance(presupuestos: pd.DataFrame) -> pd.Series:
+    """Registros viejos (sin 'alcance') eran cambios de un solo mes."""
+    if "alcance" not in presupuestos:
+        return pd.Series("mes", index=presupuestos.index)
+    return presupuestos["alcance"].astype(str).str.strip().replace("", "mes")
+
+
+def presupuesto_categoria(categoria, presupuestos: pd.DataFrame, mes: str, ignorar_mes: bool = False) -> float:
+    """Presupuesto de una categoría en `mes`.
+
+    Orden: cambio de 'solo este mes' > último cambio 'desde' en o antes de `mes` > valor inicial de la categoría.
+    Por eso cambiar un mes nunca altera los meses anteriores. Con ignorar_mes=True se omiten los registros de
+    ese mismo mes (sirve para saber cuánto valdría sin el cambio).
+    """
+    valor = float(categoria.get("presupuesto", 0) or 0)
+    if presupuestos is None or presupuestos.empty:
+        return valor
+    p = presupuestos[presupuestos["id_categoria"] == categoria["id"]]
+    if p.empty:
+        return valor
+    alc = _alcance(p)
+    if ignorar_mes:
+        p, alc = p[p["mes"] != mes], alc[p["mes"] != mes]
+    solo = p[(alc == "mes") & (p["mes"] == mes)]
+    if not solo.empty:
+        return float(solo["valor"].iloc[-1])
+    desde = p[(alc == "desde") & (p["mes"] <= mes)]
+    if not desde.empty:
+        return float(desde.sort_values("mes")["valor"].iloc[-1])
+    return valor
+
+
 def presupuesto_mes(categorias: pd.DataFrame, presupuestos: pd.DataFrame, mes: str) -> pd.Series:
-    """Presupuesto de cada categoría activa en `mes`: el de ese mes si se cambió, si no el de la categoría."""
-    activas = categorias[categorias["activa"]]
-    base = activas.set_index("id")["presupuesto"]
-    if not presupuestos.empty:
-        cambios = presupuestos[presupuestos["mes"] == mes].groupby("id_categoria")["valor"].last()
-        base = base.where(~base.index.isin(cambios.index), cambios.reindex(base.index))
-    return base
+    """Presupuesto de cada categoría vigente en `mes` (Serie indexada por id de categoría)."""
+    vig = categorias_del_mes(categorias, mes)
+    return pd.Series({c["id"]: presupuesto_categoria(c, presupuestos, mes) for _, c in vig.iterrows()},
+                     dtype=float)
 
 
 def estado(usado: float) -> str:
@@ -136,9 +225,9 @@ def estado(usado: float) -> str:
 def presupuesto_vs_real(categorias: pd.DataFrame, presupuestos: pd.DataFrame, gastos: pd.DataFrame,
                         mes: str) -> pd.DataFrame:
     pres = presupuesto_mes(categorias, presupuestos, mes)
-    g = gastos[gastos["fecha"].map(mes_de) == mes] if not gastos.empty else gastos
+    g = gastos[meses_de_gastos(gastos) == mes] if not gastos.empty else gastos
     real = g.groupby("id_categoria")["valor"].sum() if not g.empty else pd.Series(dtype=float)
-    cats = categorias[categorias["activa"]].sort_values(["orden", "nombre"])
+    cats = categorias_del_mes(categorias, mes, gastos)
     t = pd.DataFrame({"id": cats["id"], "categoria": cats["nombre"]})
     t["presupuesto"] = t["id"].map(pres).fillna(0)
     t["real"] = t["id"].map(real).fillna(0)
@@ -146,3 +235,15 @@ def presupuesto_vs_real(categorias: pd.DataFrame, presupuestos: pd.DataFrame, ga
     t["usado"] = t.apply(lambda r: r["real"] / r["presupuesto"] if r["presupuesto"] else float("nan"), axis=1)
     t["estado"] = t["usado"].map(estado)
     return t.reset_index(drop=True)
+
+
+def resumen_meses(categorias: pd.DataFrame, presupuestos: pd.DataFrame, gastos: pd.DataFrame,
+                  meses: list[str]) -> pd.DataFrame:
+    """Una fila por mes: presupuesto, gastado, diferencia y % usado."""
+    filas = []
+    for m in meses:
+        pv = presupuesto_vs_real(categorias, presupuestos, gastos, m)
+        p, g = pv["presupuesto"].sum(), pv["real"].sum()
+        filas.append({"mes": m, "presupuesto": p, "gastado": g, "diferencia": p - g,
+                      "usado": g / p if p else float("nan")})
+    return pd.DataFrame(filas, columns=["mes", "presupuesto", "gastado", "diferencia", "usado"])

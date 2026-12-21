@@ -14,13 +14,13 @@ pcts, pagos = datos.del_hogar("Porcentajes", h), datos.pagos(h)
 cab, sel = st.columns([2.6, 1.4], vertical_alignment="bottom")
 with cab:
     ui.encabezado("Cuentas entre nosotros", "Lo que pagó cada uno contra lo que le tocaba")
-meses = sorted(gastos["fecha"].dt.strftime("%Y-%m").unique(), reverse=True) if not gastos.empty else []
+meses = sorted(gastos["mes"].unique(), reverse=True) if not gastos.empty else []
 periodo = sel.selectbox("Periodo", ["todo"] + meses, format_func=lambda m: "Todo (para saldar)" if m == "todo"
                         else nombre_mes(m))
 
 g, p = gastos, pagos
 if periodo != "todo":
-    g = gastos[gastos["fecha"].dt.strftime("%Y-%m") == periodo]
+    g = gastos[gastos["mes"] == periodo]
     p = pagos[pagos["fecha"].dt.strftime("%Y-%m") == periodo] if not pagos.empty else pagos
 t = reparto.cuadre(g, cats, pcts, p, c["correos"])
 

@@ -540,6 +540,19 @@ div[class*="st-key-card_cat_"] {{ margin-bottom: 10px; padding: 6px 10px !import
 [data-testid="stLayoutWrapper"]:has(> div[class*="st-key-danger_desact_"]),
 div[class*="st-key-danger_desact_"] {{ width: auto !important; flex: 0 0 auto !important; }}
 
+/* ── Movimientos: encabezado de día y tarjeta de gasto ──────────────── */
+.dg-dia {{ display:flex; justify-content:space-between; align-items:baseline; margin: 18px 4px 8px 4px;
+    font-weight: 800; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--dg-texto-sec); }}
+.dg-mov {{ display:flex; gap: 12px; align-items: stretch; padding: 6px 4px 10px 4px; }}
+.dg-mov-punto {{ width: 5px; border-radius: 4px; flex-shrink: 0; }}
+.dg-mov-cuerpo {{ flex: 1; min-width: 0; display:flex; flex-direction:column; gap: 6px; }}
+.dg-mov-cab {{ display:flex; justify-content:space-between; gap: 12px; align-items: baseline; }}
+.dg-mov-concepto {{ font-weight: 800; font-size: 15.5px; color: var(--dg-texto); overflow-wrap: anywhere; }}
+.dg-mov-valor {{ font-weight: 800; font-size: 16px; color: var(--dg-texto); white-space: nowrap; }}
+div[class*="st-key-card_mov_"] {{ margin-bottom: 8px; padding: 4px 10px !important; }}
+[data-testid="stLayoutWrapper"]:has(> div[class*="st-key-danger_del_"]),
+div[class*="st-key-danger_del_"] {{ width: auto !important; flex: 0 0 auto !important; }}
+
 /* ── Login: tarjeta centrada con acento de marca ──────────────────────── */
 .dg-login-acento {{
     height: 6px;

@@ -15,7 +15,7 @@ with cab:
 mes = selector_mes(gastos, "mes_inicio", sel)
 
 pv = reparto.presupuesto_vs_real(cats, pres_mes, gastos, mes)
-del_mes = gastos[gastos["fecha"].dt.strftime("%Y-%m") == mes]
+del_mes = gastos[gastos["mes"] == mes]
 mi_parte = reparto.repartir(del_mes, cats, pcts, c["correos"])
 mi_parte = mi_parte.loc[mi_parte["correo"] == c["correo"], "le_toca"].sum() if not mi_parte.empty else 0
 saldos = reparto.cuadre(gastos, cats, pcts, pagos, c["correos"]).set_index("correo")["saldo"]

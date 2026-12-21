@@ -9,7 +9,10 @@ from __future__ import annotations
 import pandas as pd
 
 from core import sheets
-from core.reparto import REPARTOS, escribir_fijos
+from datetime import date
+
+from core.reparto import (REPARTOS, es_mes, escribir_fijos, mes_de, mes_gasto, presupuesto_categoria,
+                          sumar_meses)
 
 CATEGORIAS_INICIALES = [
     ("Arriendo", "porcentaje", 1_050_000),
@@ -65,10 +68,17 @@ def nombres(id_hogar: str) -> dict[str, str]:
     return {c: (n or c.split("@")[0]) for c, n in zip(m["correo"], m["nombre"])}
 
 
+def mes_actual() -> str:
+    return date.today().strftime("%Y-%m")
+
+
 def gastos(id_hogar: str) -> pd.DataFrame:
+    """Gastos del hogar. La columna `mes` siempre queda llena: la elegida o, si no hay, la de la fecha."""
     g = del_hogar("Gastos", id_hogar)
     g["fecha"] = pd.to_datetime(g["fecha"], errors="coerce")
-    return g.dropna(subset=["fecha"]).sort_values("fecha", ascending=False).reset_index(drop=True)
+    g = g.dropna(subset=["fecha"])
+    g["mes"] = g.apply(mes_gasto, axis=1) if not g.empty else pd.Series(dtype=str)
+    return g.sort_values("fecha", ascending=False).reset_index(drop=True)
 
 
 def pagos(id_hogar: str) -> pd.DataFrame:
@@ -104,7 +114,8 @@ def crear_hogar(nombre: str, correo: str, nombre_usuario: str) -> str:
                                "nombre": nombre_usuario, "rol": "admin", "estado": "activo",
                                "agregado_en": sheets.ahora()}])
     _b().agregar("Categorias", [{"id": sheets.nuevo_id(), "id_hogar": id_hogar, "nombre": n, "reparto": rep,
-                                 "presupuesto": v, "fijos": "", "activa": True, "orden": i + 1}
+                                 "presupuesto": v, "fijos": "", "activa": True, "orden": i + 1,
+                                 "desde": mes_actual(), "hasta": ""}
                                 for i, (n, rep, v) in enumerate(CATEGORIAS_INICIALES)])
     _escribio()
     return id_hogar
@@ -151,7 +162,14 @@ def cambiar_rol(id_hogar: str, quien: str, id_miembro: str, rol: str) -> None:
 
 # ---------------------------------------------------------------- categorías, % y presupuesto
 def categorias(id_hogar: str, solo_activas: bool = False) -> pd.DataFrame:
+    """Categorías del hogar en orden. Las antiguas sin 'desde' existen desde el mes en que se creó el hogar."""
     c = del_hogar("Categorias", id_hogar).sort_values(["orden", "nombre"]).reset_index(drop=True)
+    if not c.empty and not c["desde"].map(es_mes).all():
+        hog = sheets.leer("Hogares")
+        creado = hog.loc[hog["id"] == id_hogar, "creado_en"]
+        inicio = str(creado.iloc[0])[:7] if not creado.empty else ""
+        if es_mes(inicio):
+            c["desde"] = c["desde"].where(c["desde"].map(es_mes), inicio)
     return c[c["activa"]].reset_index(drop=True) if solo_activas else c
 
 
@@ -176,9 +194,13 @@ def guardar_categorias(id_hogar: str, quien: str, tabla: pd.DataFrame) -> None:
 
 
 def guardar_categoria(id_hogar: str, quien: str, id_categoria: str | None, nombre: str, reparto: str,
-                      presupuesto: float, activa: bool = True, fijos: dict[str, float] | None = None) -> str:
+                      presupuesto: float, activa: bool = True, fijos: dict[str, float] | None = None,
+                      desde: str | None = None, mes_cambio: str | None = None) -> str:
     """Crea (id_categoria=None) o edita una categoría. `fijos` en fracción (0–1) y solo con reparto 'fijo'.
 
+    - Nueva: existe desde `desde` (por defecto el mes actual); antes de ese mes no aparece.
+    - Existente: un presupuesto distinto se guarda como cambio "desde `mes_cambio`" (por defecto el mes actual),
+      así los meses anteriores conservan su presupuesto.
     Devuelve el id de la categoría.
     """
     _exigir_admin(id_hogar, quien)
@@ -193,28 +215,38 @@ def guardar_categoria(id_hogar: str, quien: str, id_categoria: str | None, nombr
     otras = cats[cats["id"] != id_categoria] if id_categoria else cats
     if (otras["nombre"].astype(str).str.strip().str.lower() == nombre.lower()).any():
         raise ValueError(f"Ya existe una categoría llamada '{nombre}'.")
-    fila = {"nombre": nombre, "reparto": reparto, "presupuesto": float(presupuesto), "activa": bool(activa)}
+    fila = {"nombre": nombre, "reparto": reparto, "activa": bool(activa)}
     if reparto == "fijo":
         if not fijos or abs(sum(fijos.values()) - 1) > 0.0001:
             raise ValueError("Los porcentajes fijos deben sumar 100 %.")
         fila["fijos"] = escribir_fijos(fijos)
     if id_categoria:
-        _del_hogar_o_error("Categorias", id_hogar, id_categoria)
+        actual = _del_hogar_o_error("Categorias", id_hogar, id_categoria)
+        if bool(activa) != bool(actual["activa"]):
+            fila["hasta"] = "" if activa else sumar_meses(mes_actual(), -1)
         _b().actualizar("Categorias", id_categoria, fila)
+        _escribio()
+        guardar_presupuesto(id_hogar, quien, mes_cambio or mes_actual(), {id_categoria: float(presupuesto)}, "desde")
     else:
+        desde = desde or mes_actual()
+        if not es_mes(desde):
+            raise ValueError("Elige desde qué mes existe la categoría.")
         orden = pd.to_numeric(cats["orden"], errors="coerce").max() if not cats.empty else 0
         id_categoria = sheets.nuevo_id()
         _b().agregar("Categorias", [{"id": id_categoria, "id_hogar": id_hogar, "fijos": "", **fila,
+                                     "presupuesto": float(presupuesto), "desde": desde, "hasta": "",
                                      "orden": int(0 if pd.isna(orden) else orden) + 1}])
-    _escribio()
+        _escribio()
     return id_categoria
 
 
 def activar_categoria(id_hogar: str, quien: str, id_categoria: str, activa: bool) -> None:
-    """Desactivar oculta la categoría al registrar gastos, pero conserva su historial."""
+    """Desactivar: deja de existir desde este mes (no aparece al registrar ni en el presupuesto de este mes en
+    adelante), pero los meses anteriores la conservan con su historial. Activar: vuelve a existir."""
     _exigir_admin(id_hogar, quien)
     _del_hogar_o_error("Categorias", id_hogar, id_categoria)
-    _b().actualizar("Categorias", id_categoria, {"activa": bool(activa)})
+    _b().actualizar("Categorias", id_categoria,
+                    {"activa": bool(activa), "hasta": "" if activa else sumar_meses(mes_actual(), -1)})
     _escribio()
 
 
@@ -255,31 +287,68 @@ def guardar_porcentajes(id_hogar: str, quien: str, mes: str, partes: dict[str, f
     _escribio()
 
 
-def guardar_presupuesto_mes(id_hogar: str, quien: str, mes: str, valores: dict[str, float]) -> None:
-    """Presupuesto distinto para un mes (por id de categoría). Un valor igual al de la categoría se borra."""
+def guardar_presupuesto(id_hogar: str, quien: str, mes: str, valores: dict[str, float],
+                        alcance: str = "desde") -> None:
+    """Cambia el presupuesto de varias categorías (por id) a partir de `mes`. Nunca toca meses anteriores.
+
+    alcance='desde': vale para `mes` y los siguientes (hasta que otro cambio posterior diga otra cosa).
+    alcance='mes'  : vale solo para `mes`; el mes siguiente vuelve al valor que traía.
+    Si el valor nuevo es igual al que ya tendría ese mes, no se guarda nada.
+    """
     _exigir_miembro(id_hogar, quien)
-    cats = categorias(id_hogar).set_index("id")["presupuesto"]
-    viejos = del_hogar("Presupuestos", id_hogar)
-    ids = viejos.loc[viejos["mes"] == mes, "id"].tolist()
-    if ids:
-        _b().eliminar("Presupuestos", ids)
-    filas = [{"id": sheets.nuevo_id(), "id_hogar": id_hogar, "mes": mes, "id_categoria": k, "valor": v}
-             for k, v in valores.items() if k in cats.index and abs(float(v) - float(cats[k])) >= 1]
-    if filas:
-        _b().agregar("Presupuestos", filas)
-    _escribio()
+    if alcance not in ("desde", "mes"):
+        raise ValueError("Alcance inválido.")
+    if not es_mes(mes):
+        raise ValueError("Mes inválido.")
+    cats = categorias(id_hogar).set_index("id", drop=False)
+    pres = del_hogar("Presupuestos", id_hogar)
+    pres["alcance"] = pres["alcance"].astype(str).str.strip().replace("", "mes")
+    borrar, nuevas = [], []
+    for k, v in valores.items():
+        if k not in cats.index:
+            continue
+        v = float(v or 0)
+        if v < 0:
+            raise ValueError("El presupuesto no puede ser negativo.")
+        del_mes = pres[(pres["id_categoria"] == k) & (pres["mes"] == mes)]
+        if alcance == "mes":
+            borrar += del_mes.loc[del_mes["alcance"] == "mes", "id"].tolist()
+            restante = pres[~pres["id"].isin(borrar)]
+            sin_cambio = presupuesto_categoria(cats.loc[k], restante[restante["alcance"] == "desde"], mes)
+        else:
+            borrar += del_mes["id"].tolist()   # un "desde" en este mes reemplaza todo lo de este mes
+            restante = pres[~pres["id"].isin(borrar)]
+            sin_cambio = presupuesto_categoria(cats.loc[k], restante, mes, ignorar_mes=True)
+        if abs(v - sin_cambio) >= 1:
+            nuevas.append({"id": sheets.nuevo_id(), "id_hogar": id_hogar, "mes": mes, "id_categoria": k,
+                           "valor": v, "alcance": alcance})
+    if borrar:
+        _b().eliminar("Presupuestos", borrar)
+    if nuevas:
+        _b().agregar("Presupuestos", nuevas)
+    if borrar or nuevas:
+        _escribio()
+
+
+def guardar_presupuesto_mes(id_hogar: str, quien: str, mes: str, valores: dict[str, float]) -> None:
+    """Presupuesto distinto solo para `mes` (compatibilidad)."""
+    guardar_presupuesto(id_hogar, quien, mes, valores, "mes")
 
 
 # ---------------------------------------------------------------- gastos y pagos
 def registrar_gasto(id_hogar: str, quien: str, fecha, id_categoria: str, concepto: str, valor: float,
-                    pago: str) -> None:
+                    pago: str, mes: str | None = None) -> None:
+    """`mes`: mes al que corresponde el gasto (ej. la cuota de diciembre pagada el 30 de noviembre).
+    Si no se indica, es el mes de la fecha de pago."""
     _exigir_miembro(id_hogar, quien)
     _del_hogar_o_error("Categorias", id_hogar, id_categoria)
     if not es_miembro(id_hogar, pago):
         raise ValueError("Quien pagó debe ser miembro del hogar.")
     if valor <= 0:
         raise ValueError("El valor debe ser mayor que cero.")
-    _b().agregar("Gastos", [{"id": sheets.nuevo_id(), "id_hogar": id_hogar,
+    if mes and not es_mes(mes):
+        raise ValueError("El mes al que corresponde no es válido.")
+    _b().agregar("Gastos", [{"id": sheets.nuevo_id(), "id_hogar": id_hogar, "mes": mes or mes_de(fecha),
                              "fecha": pd.Timestamp(fecha).strftime("%Y-%m-%d"), "id_categoria": id_categoria,
                              "concepto": concepto.strip(), "valor": round(float(valor)), "pago": pago.lower(),
                              "registrado_por": quien.lower(), "registrado_en": sheets.ahora()}])
@@ -293,6 +362,8 @@ def editar_gasto(id_hogar: str, quien: str, id_gasto: str, **cambios) -> None:
         _del_hogar_o_error("Categorias", id_hogar, cambios["id_categoria"])
     if "fecha" in cambios:
         cambios["fecha"] = pd.Timestamp(cambios["fecha"]).strftime("%Y-%m-%d")
+    if "mes" in cambios and cambios["mes"] and not es_mes(cambios["mes"]):
+        raise ValueError("El mes al que corresponde no es válido.")
     if "valor" in cambios and float(cambios["valor"]) <= 0:
         raise ValueError("El valor debe ser mayor que cero.")
     _b().actualizar("Gastos", id_gasto, cambios)

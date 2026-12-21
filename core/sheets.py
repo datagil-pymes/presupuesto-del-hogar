@@ -15,11 +15,12 @@ import streamlit as st
 TABLAS = {
     "Hogares": ["id", "nombre", "creado_por", "creado_en"],
     "Miembros": ["id", "id_hogar", "correo", "nombre", "rol", "estado", "agregado_en"],
-    "Categorias": ["id", "id_hogar", "nombre", "reparto", "presupuesto", "fijos", "activa", "orden"],
+    "Categorias": ["id", "id_hogar", "nombre", "reparto", "presupuesto", "fijos", "activa", "orden", "desde",
+                   "hasta"],
     "Porcentajes": ["id", "id_hogar", "mes", "correo", "porcentaje"],
-    "Presupuestos": ["id", "id_hogar", "mes", "id_categoria", "valor"],
+    "Presupuestos": ["id", "id_hogar", "mes", "id_categoria", "valor", "alcance"],
     "Gastos": ["id", "id_hogar", "fecha", "id_categoria", "concepto", "valor", "pago", "registrado_por",
-               "registrado_en"],
+               "registrado_en", "mes"],
     "Pagos": ["id", "id_hogar", "fecha", "de", "para", "valor", "nota", "registrado_por", "registrado_en"],
 }
 NUMERICAS = {"presupuesto", "valor", "porcentaje", "orden"}

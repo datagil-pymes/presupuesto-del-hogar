@@ -107,7 +107,10 @@ def test_crear_editar_mover_y_desactivar_categoria():
 
     datos.guardar_categoria(h, C, nueva, "Internet y TV", "iguales", 120_000)
     r = datos.categorias(h).set_index("id").loc[nueva]
-    assert r["nombre"] == "Internet y TV" and r["reparto"] == "iguales" and r["presupuesto"] == 120_000
+    assert r["nombre"] == "Internet y TV" and r["reparto"] == "iguales"
+    pres = datos.del_hogar("Presupuestos", h)
+    hoy = datos.mes_actual()
+    assert reparto.presupuesto_categoria(r.to_dict() | {"id": nueva}, pres, hoy) == 120_000
 
     datos.mover_categoria(h, C, nueva, -1)
     assert datos.categorias(h)["id"].tolist()[-2] == nueva
@@ -115,3 +118,103 @@ def test_crear_editar_mover_y_desactivar_categoria():
 
     datos.activar_categoria(h, C, nueva, False)
     assert nueva not in datos.categorias(h, solo_activas=True)["id"].tolist()
+
+
+# ---------------------------------------------------------------- mes del gasto, vigencia y presupuesto por mes
+def _hogar_con_laura():
+    h = datos.crear_hogar("Casa", C, "Christian")
+    datos.invitar(h, C, L, "Laura", "miembro")
+    # Las pruebas usan meses de 2026-2027: que las categorías iniciales existan desde antes.
+    for cid in datos.categorias(h)["id"]:
+        sheets.base().actualizar("Categorias", cid, {"desde": "2026-01"})
+    cats = datos.categorias(h).set_index("nombre")["id"]
+    return h, cats
+
+
+def test_gasto_con_mes_distinto_a_la_fecha_cuenta_en_su_mes():
+    h, cats = _hogar_con_laura()
+    cuota = cats["Cuota apartamento (Fideicomiso)"]
+    datos.registrar_gasto(h, C, "2026-11-30", cuota, "Cuota de diciembre", 2_000_000, C, mes="2026-12")
+    datos.registrar_gasto(h, C, "2026-11-10", cuota, "Cuota de noviembre", 2_000_000, C)   # sin mes: el de la fecha
+    g = datos.gastos(h).set_index("concepto")
+    assert g.loc["Cuota de diciembre", "mes"] == "2026-12" and g.loc["Cuota de noviembre", "mes"] == "2026-11"
+    cats_df, pres = datos.categorias(h), datos.del_hogar("Presupuestos", h)
+    dic = reparto.presupuesto_vs_real(cats_df, pres, datos.gastos(h), "2026-12").set_index("id")
+    nov = reparto.presupuesto_vs_real(cats_df, pres, datos.gastos(h), "2026-11").set_index("id")
+    assert dic.loc[cuota, "real"] == 2_000_000 and nov.loc[cuota, "real"] == 2_000_000
+    gid = g.loc["Cuota de noviembre", "id"]
+    datos.editar_gasto(h, C, gid, mes="2026-10")
+    assert datos.gastos(h).set_index("id").loc[gid, "mes"] == "2026-10"
+    with pytest.raises(ValueError):
+        datos.registrar_gasto(h, C, "2026-11-30", cuota, "x", 1, C, mes="diciembre")
+
+
+def test_categoria_nueva_no_aparece_en_meses_anteriores():
+    h, _ = _hogar_con_laura()
+    nueva = datos.guardar_categoria(h, C, None, "Mascotas", "iguales", 200_000, desde="2027-03")
+    cats_df, pres, g = datos.categorias(h), datos.del_hogar("Presupuestos", h), datos.gastos(h)
+    ids_feb = reparto.presupuesto_vs_real(cats_df, pres, g, "2027-02")["id"].tolist()
+    mar = reparto.presupuesto_vs_real(cats_df, pres, g, "2027-03").set_index("id")
+    assert nueva not in ids_feb and mar.loc[nueva, "presupuesto"] == 200_000
+    # un gasto asignado a febrero sí la hace aparecer en febrero (para no esconder plata gastada)
+    datos.registrar_gasto(h, C, "2027-02-10", nueva, "Vacuna", 80_000, C)
+    feb = reparto.presupuesto_vs_real(cats_df, pres, datos.gastos(h), "2027-02").set_index("id")
+    assert feb.loc[nueva, "real"] == 80_000 and feb.loc[nueva, "presupuesto"] == 0
+
+
+def test_cambiar_presupuesto_no_altera_meses_anteriores():
+    h, cats = _hogar_con_laura()
+    arr = cats["Arriendo"]
+    cats_df = lambda: datos.categorias(h)
+    val = lambda m: reparto.presupuesto_mes(cats_df(), datos.del_hogar("Presupuestos", h), m)[arr]
+    datos.guardar_presupuesto(h, C, "2027-03", {arr: 1_100_000}, "desde")       # sube desde marzo
+    assert val("2027-02") == 1_050_000 and val("2027-03") == 1_100_000 and val("2027-08") == 1_100_000
+    datos.guardar_presupuesto(h, C, "2027-05", {arr: 900_000}, "mes")           # solo mayo
+    assert val("2027-04") == 1_100_000 and val("2027-05") == 900_000 and val("2027-06") == 1_100_000
+    datos.guardar_presupuesto(h, C, "2027-07", {arr: 1_200_000}, "desde")       # otro cambio después
+    assert val("2027-03") == 1_100_000 and val("2027-07") == 1_200_000
+    datos.guardar_presupuesto(h, C, "2027-03", {arr: 1_150_000}, "desde")       # corregir marzo no pisa julio
+    assert val("2027-02") == 1_050_000 and val("2027-04") == 1_150_000 and val("2027-07") == 1_200_000
+    antes = len(datos.del_hogar("Presupuestos", h))
+    datos.guardar_presupuesto(h, C, "2027-04", {arr: 1_150_000}, "desde")       # igual al que ya tenía: nada
+    assert len(datos.del_hogar("Presupuestos", h)) == antes
+
+
+def test_editar_presupuesto_de_categoria_y_desactivar_conservan_el_pasado():
+    h, cats = _hogar_con_laura()
+    merc = cats["Mercado y aseo"]
+    datos.guardar_categoria(h, C, merc, "Mercado y aseo", "porcentaje", 1_500_000, mes_cambio="2027-04")
+    m = lambda mes: reparto.presupuesto_mes(datos.categorias(h), datos.del_hogar("Presupuestos", h), mes)
+    assert m("2027-03")[merc] == 1_200_000 and m("2027-04")[merc] == 1_500_000
+    hoy = datos.mes_actual()
+    merc = datos.guardar_categoria(h, C, None, "Gas", "iguales", 90_000, desde=reparto.sumar_meses(hoy, -6))
+    datos.activar_categoria(h, C, merc, False)
+    assert merc not in m(hoy).index                                   # ya no existe este mes
+    assert merc in m(reparto.sumar_meses(hoy, -1)).index              # el mes pasado la conserva
+    datos.activar_categoria(h, C, merc, True)
+    assert merc in m(hoy).index
+
+
+def test_resumen_por_rango_de_meses():
+    h, cats = _hogar_con_laura()
+    arr = cats["Arriendo"]
+    datos.registrar_gasto(h, C, "2027-01-02", arr, "Arriendo enero", 1_050_000, C)
+    datos.registrar_gasto(h, C, "2027-01-31", arr, "Arriendo febrero", 1_050_000, C, mes="2027-02")
+    datos.guardar_presupuesto(h, C, "2027-02", {arr: 1_100_000}, "desde")
+    t = reparto.resumen_meses(datos.categorias(h), datos.del_hogar("Presupuestos", h), datos.gastos(h),
+                              reparto.rango_meses("2027-01", "2027-03")).set_index("mes")
+    base = 1_200_000 + 2_000_000                                     # mercado + cuota (sin cambios)
+    assert t.loc["2027-01", "presupuesto"] == 1_050_000 + base and t.loc["2027-01", "gastado"] == 1_050_000
+    assert t.loc["2027-02", "presupuesto"] == 1_100_000 + base and t.loc["2027-02", "gastado"] == 1_050_000
+    assert t.loc["2027-03", "gastado"] == 0
+
+
+def test_categorias_antiguas_sin_desde_existen_desde_que_se_creo_el_hogar():
+    h = datos.crear_hogar("Casa", C, "Christian")
+    for cid in datos.categorias(h)["id"]:
+        sheets.base().actualizar("Categorias", cid, {"desde": ""})          # como quedaron los datos viejos
+    sheets.base().actualizar("Hogares", h, {"creado_en": "2026-12-15 10:00:00"})
+    cats = datos.categorias(h)
+    assert set(cats["desde"]) == {"2026-12"}
+    assert reparto.presupuesto_mes(cats, datos.del_hogar("Presupuestos", h), "2026-11").empty
+    assert len(reparto.presupuesto_mes(cats, datos.del_hogar("Presupuestos", h), "2026-12")) == 3
