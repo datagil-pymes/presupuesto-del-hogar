@@ -14,7 +14,7 @@ if cats.empty:
     st.warning("El hogar no tiene categorías activas. Créalas en Miembros y categorías.")
     st.stop()
 
-izq, der = st.columns([1.1, 1], gap="large")
+izq, der = ui.lados("registrar", (1.1, 1))
 with izq:
     with st.form("gasto", clear_on_submit=True):
         id_cat = st.selectbox("Categoría", cats["id"].tolist(),

@@ -19,7 +19,7 @@ pv = reparto.presupuesto_vs_real(cats, pres_mes, gastos, mes)
 t_va, t_pct, t_pres = st.tabs(["Cómo vamos", "% de cada uno", "Presupuesto de este mes"])
 
 with t_va:
-    k1, k2, k3 = st.columns(3)
+    k1, k2, k3 = ui.kpis("presupuesto", 3)
     k1.metric("Presupuesto", ui.pesos(pv["presupuesto"].sum()))
     k2.metric("Gastado", ui.pesos(pv["real"].sum()))
     k3.metric("Disponible", ui.pesos(pv["diferencia"].sum()))

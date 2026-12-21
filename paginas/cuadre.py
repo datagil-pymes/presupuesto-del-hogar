@@ -11,7 +11,7 @@ h, nom = c["hogar"], c["nombres"]
 gastos, cats = datos.gastos(h), datos.categorias(h)
 pcts, pagos = datos.del_hogar("Porcentajes", h), datos.pagos(h)
 
-cab, sel = st.columns([3, 1], vertical_alignment="bottom")
+cab, sel = st.columns([2.6, 1.4], vertical_alignment="bottom")
 with cab:
     ui.encabezado("Cuentas entre nosotros", "Lo que pagó cada uno contra lo que le tocaba")
 meses = sorted(gastos["fecha"].dt.strftime("%Y-%m").unique(), reverse=True) if not gastos.empty else []
@@ -24,7 +24,7 @@ if periodo != "todo":
     p = pagos[pagos["fecha"].dt.strftime("%Y-%m") == periodo] if not pagos.empty else pagos
 t = reparto.cuadre(g, cats, pcts, p, c["correos"])
 
-izq, der = st.columns([1.15, 1], gap="large")
+izq, der = ui.lados("cuadre", (1.15, 1))
 with izq:
     st.markdown("##### Cada uno")
     for i, r in t.iterrows():

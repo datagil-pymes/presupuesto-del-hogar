@@ -57,6 +57,21 @@ def tarjeta(key: str):
     return st.container(key=f"card_{key}", border=True)
 
 
+def kpis(key: str, n: int):
+    """Fila de métricas responsive: n por fila en escritorio, 2 en tablet, 1 en celular."""
+    with st.container(key=f"kpis_{key}"):
+        return st.columns(n)
+
+
+def lados(key: str, proporcion=(1, 1), gap: str = "large"):
+    """Dos paneles lado a lado que se apilan en tablet y celular.
+
+    Devuelve dos contenedores; úsalos con `with izq:` / `with der:`.
+    """
+    a, b = st.columns(list(proporcion), gap=gap)
+    return a.container(key=f"lado_{key}_a"), b.container(key=f"lado_{key}_b")
+
+
 def figura(fig: go.Figure, alto: int = 360) -> go.Figure:
     """Plotly con la tipografía y los colores de Datágil, números con formato colombiano."""
     fig.update_layout(

@@ -18,20 +18,18 @@ u = sesion.usuario()
 
 # ---------------------------------------------------------------- pantalla de entrada
 if u is None:
-    _, centro, _ = st.columns([1, 1.3, 1])
-    with centro:
-        st.markdown("<div style='height:9vh'></div>", unsafe_allow_html=True)
-        with ui.tarjeta("login"):
-            st.markdown("<div class='dg-login-acento'></div>", unsafe_allow_html=True)
-            ui.encabezado("Presupuesto del hogar", "Gastos de la casa, presupuesto y cuentas claras entre todos")
-            if sesion.login_configurado():
-                st.button("Entrar con Google", type="primary", icon=":material/login:", on_click=st.login,
-                          width="stretch")
-                st.caption("Solo se usan tu correo y tu nombre. Entran únicamente los correos invitados.")
-            else:
-                st.error("Falta configurar el login de Google ([auth] en .streamlit/secrets.toml). Para probar sin "
-                         "Google: `$env:PRESUPUESTO_LOCAL_CORREO=\"tu@correo.com\"` (con tu Sheet) o "
-                         "`$env:PRESUPUESTO_DEMO=\"1\"` (datos de ejemplo).")
+    # Tarjeta centrada por CSS (st-key-card_login), sin columnas: se adapta a cualquier pantalla.
+    with ui.tarjeta("login"):
+        st.markdown("<div class='dg-login-acento'></div>", unsafe_allow_html=True)
+        ui.encabezado("Presupuesto del hogar", "Gastos de la casa, presupuesto y cuentas claras entre todos")
+        if sesion.login_configurado():
+            st.button("Entrar con Google", type="primary", icon=":material/login:", on_click=st.login,
+                      width="stretch")
+            st.caption("Solo se usan tu correo y tu nombre. Entran únicamente los correos invitados.")
+        else:
+            st.error("Falta configurar el login de Google ([auth] en .streamlit/secrets.toml). Para probar sin "
+                     "Google: `$env:PRESUPUESTO_LOCAL_CORREO=\"tu@correo.com\"` (con tu Sheet) o "
+                     "`$env:PRESUPUESTO_DEMO=\"1\"` (datos de ejemplo).")
     st.stop()
 
 correo = u["correo"]

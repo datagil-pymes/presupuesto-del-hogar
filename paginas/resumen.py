@@ -30,12 +30,12 @@ for m in meses:
     filas.append({"mes": mes_corto(m), "Presupuesto": pv["presupuesto"].sum(), "Real": pv["real"].sum()})
 t = pd.DataFrame(filas)
 
-k1, k2, k3 = st.columns(3)
+k1, k2, k3 = ui.kpis("resumen", 3)
 k1.metric("Gastado en el año", ui.pesos(t["Real"].sum()))
 k2.metric("Presupuesto de esos meses", ui.pesos(t["Presupuesto"].sum()))
 k3.metric("Promedio mensual", ui.pesos(t["Real"].mean()))
 
-izq, der = st.columns(2, gap="large")
+izq, der = ui.lados("resumen")
 with izq:
     st.markdown("##### Presupuesto contra real")
     fig = go.Figure()
@@ -56,7 +56,7 @@ with der:
 
 st.markdown("##### Lo que aportó cada uno")
 cu = reparto.cuadre(g, cats, pcts, pd.DataFrame(columns=["de", "para", "valor"]), c["correos"])
-cols = st.columns(len(cu))
+cols = ui.kpis("aportes", len(cu))
 for col, (_, r) in zip(cols, cu.iterrows()):
     col.metric(nom.get(r["correo"], r["correo"]), ui.pesos(r["pago"]),
                help=f"Le tocaba {ui.pesos(r['le_toca'])} según el reparto del año.")

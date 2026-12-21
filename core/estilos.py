@@ -199,9 +199,11 @@ html, body, [class*="css"], [data-testid="stAppViewContainer"] {{
     background: var(--dg-fondo) !important;
 }}
 
+/* Ancho completo: el contenido usa toda la pantalla con márgenes que crecen
+   con el ancho (1rem en celular, hasta 3rem en monitores grandes). */
 [data-testid="stMainBlockContainer"] {{
-    max-width: 1180px;
-    padding-top: 1.2rem;
+    max-width: 100% !important;
+    padding: 1.25rem clamp(1rem, 2.5vw, 3rem) 3rem !important;
 }}
 
 h1, h2, h3, h4,
@@ -537,15 +539,69 @@ div[class*="st-key-card_"]:hover {{
     margin-bottom: 18px;
 }}
 
-/* ── Responsive: ajustes finos para pantallas angostas ───────────────── */
+/* Login: tarjeta centrada de ancho fijo (no depende de columnas) */
+div[class*="st-key-card_login"] {{
+    max-width: 460px;
+    margin: 9vh auto 0 auto;
+}}
+
+/* Avisos: el monto baja de línea si no cabe */
+.dg-aviso {{ flex-wrap: wrap; }}
+.dg-aviso > div:first-child {{ flex: 1 1 180px; min-width: 0; }}
+
+/* ── Responsive ──────────────────────────────────────────────────────────
+   Streamlit solo apila columnas por debajo de 640 px. Entre 640 y 1100 px
+   (tablets, portátiles pequeños) se apretaban las 4 métricas y los paneles
+   lado a lado. Dos marcadores, puestos con ui.kpis() y ui.lados():
+     · st-key-kpis_*  → métricas: 4 por fila, 2 en tablet, 1 en celular.
+     · st-key-lado_*  → paneles izquierda/derecha: se apilan en tablet.
+   Se usa :has() (Chrome, Edge, Safari y Firefox actuales). */
+@media (max-width: 1100px) {{
+    div[class*="st-key-kpis_"] [data-testid="stHorizontalBlock"] {{
+        flex-wrap: wrap !important;
+        row-gap: 1rem;
+    }}
+    div[class*="st-key-kpis_"] [data-testid="stColumn"] {{
+        flex: 1 1 calc(50% - 1rem) !important;
+        min-width: calc(50% - 1rem) !important;
+    }}
+}}
+@media (max-width: 1024px) {{
+    [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] div[class*="st-key-lado_"]) {{
+        flex-wrap: wrap !important;
+        row-gap: 1.25rem !important;
+    }}
+    [data-testid="stColumn"]:has(div[class*="st-key-lado_"]) {{
+        flex: 1 1 100% !important;
+        min-width: 100% !important;
+        width: 100% !important;
+    }}
+}}
 @media (max-width: 640px) {{
-    [data-testid="stMainBlockContainer"] {{
-        padding-left: 1rem !important;
-        padding-right: 1rem !important;
+    /* Celular: métricas de a 2, más compactas (en vez de 4 tarjetas apiladas) */
+    div[class*="st-key-kpis_"] [data-testid="stHorizontalBlock"] {{
+        flex-direction: row !important;
+        gap: .6rem !important;
+        row-gap: .6rem !important;
     }}
-    .dg-fila-nombre {{
-        flex-basis: 100%;
+    div[class*="st-key-kpis_"] [data-testid="stColumn"] {{
+        flex: 1 1 calc(50% - .6rem) !important;
+        min-width: calc(50% - .6rem) !important;
+        width: calc(50% - .6rem) !important;
     }}
+    div[class*="st-key-kpis_"] [data-testid="stMetric"] {{ padding: 10px 12px; }}
+    div[class*="st-key-kpis_"] [data-testid="stMetricLabel"] p {{ font-size: 12px !important; }}
+    div[class*="st-key-kpis_"] [data-testid="stMetricValue"] > div {{ font-size: 1.15rem !important; }}
+    .dg-titulo {{ font-size: 24px !important; }}
+    .dg-subtitulo {{ font-size: 13.5px !important; margin-bottom: 10px !important; }}
+    [data-testid="stMetric"] {{ padding: 12px 16px; }}
+    [data-testid="stMetricValue"] > div {{ font-size: 1.4rem !important; }}
+    /* Pestañas: se desplazan de lado en vez de partirse en dos líneas */
+    [data-testid="stTabs"] [role="tablist"] {{ overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }}
+    [data-testid="stTab"] {{ padding: 6px 12px !important; white-space: nowrap; }}
+    .dg-fila-nombre {{ flex-basis: 100%; }}
+    .dg-aviso, .dg-barra, .dg-transfer {{ padding: 10px 12px; }}
+    div[class*="st-key-card_login"] {{ margin-top: 4vh; }}
 }}
 </style>
 """

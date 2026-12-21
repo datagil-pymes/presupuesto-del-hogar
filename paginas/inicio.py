@@ -20,7 +20,7 @@ mi_parte = reparto.repartir(del_mes, cats, pcts, c["correos"])
 mi_parte = mi_parte.loc[mi_parte["correo"] == c["correo"], "le_toca"].sum() if not mi_parte.empty else 0
 saldos = reparto.cuadre(gastos, cats, pcts, pagos, c["correos"]).set_index("correo")["saldo"]
 
-k1, k2, k3, k4 = st.columns(4)
+k1, k2, k3, k4 = ui.kpis("inicio", 4)
 total_p, total_r = pv["presupuesto"].sum(), pv["real"].sum()
 k1.metric(f"Gastado en {nombre_mes(mes).split()[0].lower()}", ui.pesos(total_r),
           help=f"De un presupuesto de {ui.pesos(total_p)}.")
@@ -30,7 +30,7 @@ mio = saldos.get(c["correo"], 0)
 k4.metric("Te deben" if mio > 1 else ("Debes" if mio < -1 else "Tus cuentas"),
           ui.pesos(abs(mio)) if abs(mio) > 1 else "A paz y salvo", help="Acumulado de todos los meses.")
 
-izq, der = st.columns([1.25, 1], gap="large")
+izq, der = ui.lados("inicio", (1.25, 1))
 with izq:
     st.markdown("##### Presupuesto por categoría")
     for _, r in pv.iterrows():
